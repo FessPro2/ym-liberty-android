@@ -58,6 +58,34 @@ jobs:
           fi
           "$BT/apksigner" sign --ks "$ks" --ks-key-alias "$ALIAS" --ks-pass env:PASS --key-pass env:PASS --out YM-Liberty-Auto.apk "$RUNNER_TEMP/aligned.apk"
           "$BT/apksigner" verify --verbose --print-certs YM-Liberty-Auto.apk
+      - name: Boot Android and check cold start
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-34;google_apis;x86_64"
+          "$sdk/sdkmanager" "emulator" "$image" >/dev/null
+          echo no | "$sdk/avdmanager" create avd -f -n smoke -k "$image" -d pixel_5
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 > /tmp/emu.log 2>&1 &
+          emupid=$!
+          trap 'adb emu kill || true' EXIT
+          for i in {1..120}; do
+            kill -0 "$emupid" || { tail -50 /tmp/emu.log; exit 1; }
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb install -g YM-Liberty-Auto.apk
+          adb logcat -c
+          adb shell am start -W -n com.ymliberty.app/.MainActivity
+          sleep 10
+          adb logcat -d -b crash | tail -100
+          adb logcat -d | grep -Ei 'AndroidRuntime|VerifyError|Rejecting class|chromium.*CONSOLE|FATAL EXCEPTION|ymliberty.*(crash|error)' | tail -80 || true
+          adb shell run-as com.ymliberty.app cat files/crash.txt || true
+          adb shell dumpsys activity activities | grep -m 2 'ResumedActivity' || true
+          adb shell pidof com.ymliberty.app
+          adb shell dumpsys window | grep 'mCurrentFocus.*com.ymliberty.app'
       - uses: actions/upload-artifact@v4
         with:
           name: YM-Liberty-Auto-${{ github.run_number }}
