@@ -338,7 +338,6 @@
     invoke-direct {v1, p0}, Landroid/webkit/WebView;-><init>(Landroid/content/Context;)V
 
     sput-object v1, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
-    sput-object v1, Lcom/ymliberty/app/FckNative;->instance:Lcom/ymliberty/app/FckNative;
 
     invoke-virtual {v1}, Landroid/webkit/WebView;->getSettings()Landroid/webkit/WebSettings;
 
@@ -424,6 +423,7 @@
     const/4 v1, 0x0
     sput-object v1, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
     sput-object v1, Lcom/ymliberty/app/MainActivity;->pending:Ljava/lang/String;
+    sput-object v1, Lcom/ymliberty/app/FckNative;->instance:Lcom/ymliberty/app/FckNative;
     sput-boolean v1, Lcom/ymliberty/app/MainActivity;->ready:Z
     invoke-static {}, Lcom/ymliberty/app/JamBridge;->release()V
     invoke-virtual {v0}, Landroid/webkit/WebView;->destroy()V

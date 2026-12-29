@@ -66,7 +66,7 @@ jobs:
           image="system-images;android-34;google_apis;x86_64"
           "$sdk/sdkmanager" "emulator" "$image" >/dev/null
           echo no | "$sdk/avdmanager" create avd -f -n smoke -k "$image" -d pixel_5
-          sudo chmod 666 /dev/kvm
+          sudo chown "$USER" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 > /tmp/emu.log 2>&1 &
           emupid=$!
           trap 'adb emu kill || true' EXIT
@@ -82,7 +82,7 @@ jobs:
           sleep 10
           adb logcat -d -b crash | tail -100
           adb logcat -d | grep -Ei 'AndroidRuntime|VerifyError|Rejecting class|chromium.*CONSOLE|FATAL EXCEPTION|ymliberty.*(crash|error)' | tail -80 || true
-          adb shell run-as com.ymliberty.app cat files/crash.txt || true
+          adb shell dumpsys activity exit-info com.ymliberty.app | head -40 || true
           adb shell dumpsys activity activities | grep -m 2 'ResumedActivity' || true
           adb shell pidof com.ymliberty.app
           adb shell dumpsys window | grep 'mCurrentFocus.*com.ymliberty.app'
