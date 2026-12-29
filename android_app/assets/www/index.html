@@ -12,6 +12,7 @@
   
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="jam.css">
 </head>
 <body>
 
@@ -171,6 +172,7 @@
     <main id="view-settings" class="view">
       <header class="top-header">
         <h1>Настройки</h1>
+        <button type="button" class="jam-open">Джем</button>
       </header>
       <div class="settings-content">
         
@@ -549,6 +551,7 @@
       <header class="queue-panel-header">
         <button id="btn-close-queue" class="icon-btn" aria-label="Вернуться к плееру"><svg class="player-glyph"><use href="player-icons.svg#down"></use></svg></button>
         <h2><svg class="player-glyph" aria-hidden="true"><use href="player-icons.svg#queue"></use></svg><span>Очередь</span></h2>
+        <button type="button" class="jam-open">Джем</button>
         <span id="queue-count" class="queue-count"></span>
       </header>
       <div class="queue-context-card"><img id="queue-context-cover" src="cover-placeholder.svg" alt=""><div><small>Играет из</small><strong id="queue-context-label">Следующее воспроизведение</strong></div></div>
@@ -684,6 +687,35 @@
       <span id="global-toast-text">Ссылка скопирована</span>
     </div>
 
+    <dialog id="jam" aria-labelledby="jam-title">
+      <header><h2 id="jam-title">Джем</h2><button id="jam-hide" aria-label="Свернуть">×</button></header>
+      <p id="jam-status" role="status">Подключитесь к одной сети Wi-Fi. Звук будет только у ведущего.</p>
+      <div id="jam-start">
+        <button class="accent" id="jam-create">Начать джем</button>
+        <form id="jam-join"><input aria-label="Код приглашения" placeholder="Код приглашения YM1-…" maxlength="48" autocomplete="off" autocapitalize="off" spellcheck="false" required><button>Войти</button></form>
+      </div>
+      <div id="jam-invite" hidden>
+        <small>Передайте код только своим гостям. Он даёт управление плеером.</small>
+        <div class="jam-row"><input readonly aria-label="Код вашего джема"><button id="jam-copy">Копировать</button></div>
+      </div>
+      <div id="jam-live" hidden>
+        <section id="jam-playing">
+          <small>Сейчас играет</small>
+          <strong id="jam-track"></strong><span id="jam-artist"></span>
+          <div class="jam-row">
+            <button data-command="prev">Назад</button>
+            <button id="jam-toggle" class="accent" data-command="play">Играть</button>
+            <button data-command="next">Дальше</button>
+          </div>
+        </section>
+        <p id="jam-note" role="status"></p>
+        <form id="jam-find"><input type="search" aria-label="Поиск музыки" placeholder="Трек или исполнитель" maxlength="160" required><button>Найти</button></form>
+        <div id="jam-results"></div>
+        <h3>Дальше в очереди</h3>
+        <div id="jam-list"></div>
+      </div>
+      <button id="jam-leave" hidden>Выйти</button>
+    </dialog>
     <audio id="audio-player" preload="auto"></audio>
     <audio id="audio-player-preload" preload="auto"></audio>
     <script src="fck-local.js"></script>
@@ -691,6 +723,7 @@
     <script src="yandex.js"></script>
     <script src="playlist-state.js"></script>
     <script src="app.js"></script>
+    <script src="jam.js"></script>
     <script src="fck-ui.js"></script>
     <script src="fck-lyrics.js"></script>
 </body>

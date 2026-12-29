@@ -10,10 +10,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -22,7 +22,10 @@ jobs:
           set -euo pipefail
           node --check android_app/assets/www/app.js
           node --check android_app/assets/www/yandex.js
+          node --check android_app/assets/www/jam.js
           node tools/test-car.cjs
+          npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts --no-fund --no-audit playwright-core@1.56.1
+          NODE_PATH="$RUNNER_TEMP/ui/node_modules" node tools/test-jam-ui.cjs
           curl -fsSL --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar -o "$RUNNER_TEMP/apktool.jar"
           javac --release 8 -d "$RUNNER_TEMP/checks" native-src/com/ymliberty/app/JamRoom.java tools/JamRoomTest.java
           java -cp "$RUNNER_TEMP/checks" com.ymliberty.app.JamRoomTest

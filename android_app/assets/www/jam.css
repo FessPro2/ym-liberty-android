@@ -1,0 +1,36 @@
+button.jam-open, #jam button {
+  background:#303039; color:#fafafa; font-size:14px; font-weight:600; line-height:1.2;
+  font-family:inherit; border:0; border-radius:24px; padding:12px 16px;
+  min-height:42px; white-space:nowrap; cursor:pointer;
+}
+button.jam-open { background:#ffdf53; color:#171712; padding:8px 14px; min-height:36px; margin-left:auto; }
+button.jam-open.live::before { content:"● "; color:#166b43; }
+#jam { margin:auto; width:min(94vw,480px); max-height:88vh; overflow-y:auto; overscroll-behavior:contain;
+  border:1px solid #ffffff22; border-radius:24px; background:#16161c; color:#f7f7fa;
+  padding:18px; box-sizing:border-box; text-align:left; font-size:15px; line-height:1.4; }
+#jam::backdrop {background:#07070ac9;}
+#jam [hidden] {display:none!important;}
+#jam header, #jam form, #jam .jam-row {display:flex; align-items:center; gap:8px; justify-content:space-between;}
+#jam form, #jam .jam-row, #jam h3 {margin-top:14px;}
+#jam h2 {font-size:26px;}
+#jam h3 {font-size:17px;}
+#jam #jam-hide {font-size:22px; padding:6px; width:42px;}
+#jam .accent {color:#121215; background:#ffdf53;}
+#jam button:active {opacity:.72;}
+#jam button:disabled {opacity:.55;}
+#jam input {flex:1; min-width:0; width:100%; min-height:44px; padding:10px 12px; background:#23232d;
+  color:#fff; font-size:16px; border:1px solid #ffffff2b; border-radius:14px; user-select:text; -webkit-user-select:text;}
+#jam-create, #jam-leave {width:100%;}
+#jam #jam-leave {margin-top:18px; color:#ffb5ad;}
+#jam p {margin:12px 0;}
+#jam #jam-note {color:#ffdf53;}
+#jam small, #jam span, #jam-status {color:#c3c4d2;}
+#jam-playing {padding:16px 10px; text-align:center; margin-top:14px; background:#272735; border-radius:18px;}
+#jam-playing button {padding:11px 6px; flex:1;}
+#jam strong, #jam span {display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#jam-track {font-size:19px; margin:4px 0;}
+#jam .jam-info {min-width:0; flex:1;}
+#jam .jam-row.song {border-bottom:1px solid #ffffff17; padding-bottom:10px;}
+#jam-results {max-height:34vh; overflow:auto;}
+#jam-results:empty {display:none;}
+#jam-list {margin-top:10px;}

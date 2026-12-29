@@ -1304,7 +1304,7 @@ async function playNext(isUserSkip = true) {
   lastAudioCurrentTrackId = null;
 
   // Repeat means we are not really skipping — do not report a false skip to Rotor.
-  if (state.isRepeat) {
+  if (state.isRepeat && !isUserSkip) {
     activePlayer.currentTime = 0;
     activePlayer.play();
     return;
@@ -1359,13 +1359,13 @@ async function playNext(isUserSkip = true) {
   }
 }
 
-async function playPrev() {
+async function playPrev(forcePrevious = false) {
   resetCrossfadeState();
   if (isNavigating) return;
   isNavigating = true;
   setTimeout(() => isNavigating = false, 300);
   if (state.queue.length === 0) return;
-  if (activePlayer.currentTime > 3) {
+  if (forcePrevious !== true && activePlayer.currentTime > 3) {
     if (typeof recordListeningProgress === 'function') recordListeningProgress();
     lastAudioSampleTime = 0;
     activePlayer.currentTime = 0;
@@ -1862,6 +1862,7 @@ async function playFromCar(query = '') {
 }
 
 function syncNativeMedia(title, artist, isPlaying, positionMs, durationMs, coverUrl) {
+  window.publishLibertyJam?.();
   if (state.mediaStopped && !state.isPlaying) return;
   if (window.AndroidBridge && typeof window.AndroidBridge.updateMedia === 'function') {
     try {
@@ -2592,6 +2593,7 @@ function updatePlayButtons() {
 // Audio Events for Both Dual Players
 function bindAudioPlayerEvents(player) {
   player.addEventListener('play', (e) => {
+    if (window.isLibertyJamGuest?.()) { e.target.pause(); return; }
     if (e.target !== activePlayer) return;
     state.mediaStopped = false;
     state.isPlaying = true;
@@ -5001,7 +5003,11 @@ function openActionSheet(track) {
   
   for (const [id,placement] of [['as-btn-play-next','next'],['as-btn-queue-add','end']]) {
     const button = document.getElementById(id);
-    if (button) button.onclick = () => {closeActionSheet();enqueuePlayback([track],placement);};
+    if (button) button.onclick = () => {
+      closeActionSheet();
+      if (window.isLibertyJamGuest?.()) {window.addLibertyJamTrack(track);return;}
+      enqueuePlayback([track],placement);
+    };
   }
   const actionSheet = document.getElementById('action-sheet');
   const actionSheetContent = document.getElementById('action-sheet-content');

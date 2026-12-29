@@ -28,6 +28,9 @@ rem ---------------------------------------------------------------------------
 if not defined YMLIBERTY_KSFILE set "YMLIBERTY_KSFILE=ymliberty.jks"
 if not defined YMLIBERTY_KSALIAS set "YMLIBERTY_KSALIAS=ymliberty"
 
+echo Preparing native components...
+python tools\build-native-ranges.py
+if errorlevel 1 exit /b 1
 echo [1/3] Building APK with Apktool...
 java -jar apktool.jar b android_app -o YMLiberty_unsigned.apk
 if %errorlevel% neq 0 (
