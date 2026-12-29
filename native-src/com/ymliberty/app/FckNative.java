@@ -13,9 +13,17 @@ import java.util.zip.*;
 
 /** SAF access to managed FckCensor resources only. No arbitrary filesystem or HTTP bridge. */
 public final class FckNative {
-    private static FckNative instance;
+    static volatile FckNative instance;
+    private static volatile java.lang.ref.WeakReference<Activity> screen = new java.lang.ref.WeakReference<>(null);
+    public static void attach(Activity activity) {
+        screen = new java.lang.ref.WeakReference<>(activity);
+    }
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private void post(Runnable action) {
+        main.post(() -> { if (instance == this) action.run(); });
+    }
     private static final java.util.concurrent.ExecutorService WORKER=Executors.newFixedThreadPool(2);
-    private final Activity activity;
+    private final Context context;
     private final WebView web;
     private String action, argument;
     private volatile boolean busy;
@@ -25,18 +33,23 @@ public final class FckNative {
     private static final int REQUEST = 6151;
     private static final long MAX_FILE = 512L * 1024 * 1024;
     private static final String PREFIX = "https://fck.local/assets/";
-    private FckNative(Activity a, WebView w) { activity=a; web=w; }
-    public static void install(Activity a, WebView w) {
+    private FckNative(Context a, WebView w) { context=a.getApplicationContext(); web=w; }
+    public static void install(Context a, WebView w) {
         instance=new FckNative(a,w); w.addJavascriptInterface(instance,"FckNative");
     }
-    private File root() { File d=new File(activity.getFilesDir(),"fck-assets"); d.mkdirs(); return d; }
+    private File root() { File d=new File(context.getFilesDir(),"fck-assets"); d.mkdirs(); return d; }
     @JavascriptInterface public void clearAssets(){WORKER.execute(()->{File[] files=root().listFiles();if(files!=null)for(File file:files)if(file.isFile())file.delete();});}
     @JavascriptInterface public synchronized void request(String op, String value) {
         if(busy) { doneError("Операция с файлом уже выполняется"); return; }
         if(op.equals("lyrics")){busy=true;WORKER.execute(()->{try{done(new JSONObject().put("text",getLyricsResource(value)));}catch(Exception e){doneError("Источник текста недоступен");}});return;}
         if(!op.equals("pick")&&!op.equals("export")&&!op.equals("import")) { doneError("Неизвестная операция"); return; }
         busy=true; action=op; argument=value;
-        activity.runOnUiThread(()->{try {
+        post(()->{try {
+            Activity activity = screen.get();
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+                doneError("Откройте приложение для выбора файла");
+                return;
+            }
             Intent i=new Intent(op.equals("export")?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
             i.setType(op.equals("pick")?(value.equals("audio")?"audio/*":"image/*"):"application/zip");
@@ -65,7 +78,7 @@ public final class FckNative {
             java.net.HttpURLConnection c=(java.net.HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setRequestProperty("Range","bytes=0-0");c.setRequestProperty("User-Agent","YandexMusicAndroid/24023621");
             try{int status=c.getResponseCode();if(status<300||status>=400)throw new IOException("Ожидалось перенаправление аудио");String location=c.getHeaderField("Location");java.net.URL target=new java.net.URL(url,location);String host=target.getHost();if(!target.getProtocol().equals("https")||target.getUserInfo()!=null||(target.getPort()!=-1&&target.getPort()!=443)||!(host.endsWith(".yandex.net")||host.endsWith(".yandex.ru")||host.endsWith(".yandex.com")||host.endsWith(".yandexcdn.net")))throw new IOException("Недопустимый аудиосервер");result.put("url",target.toString());}finally{c.disconnect();}
         }catch(Exception e){try{result.put("error","Не удалось разрешить аудиоссылку Яндекса");}catch(JSONException ignored){}}
-        final JSONObject response=result;web.post(()->web.evaluateJavascript("window.onFckStreamResolved("+JSONObject.quote(id)+","+response.toString()+")",null));});
+        final JSONObject response=result;post(()->web.evaluateJavascript("window.onFckStreamResolved("+JSONObject.quote(id)+","+response.toString()+")",null));});
     }
     private static String getLyricsResource(String raw)throws Exception {
         java.net.URL url=new java.net.URL(raw);
@@ -81,11 +94,11 @@ public final class FckNative {
         while((n=in.read(b))!=-1){total+=n;if(total>limit)throw new IOException("Превышен допустимый размер");out.write(b,0,n);}return total;
     }
     private JSONObject copyAsset(Uri uri,String kind)throws Exception {
-        String mime=activity.getContentResolver().getType(uri);
+        String mime=context.getContentResolver().getType(uri);
         if(mime==null||!mime.startsWith(kind.equals("audio")?"audio/":"image/"))throw new IOException("Неподдерживаемый тип файла");
         String ext=kind.equals("audio")?(mime.contains("flac")?"flac":mime.contains("mp4")||mime.contains("m4a")?"m4a":mime.contains("ogg")?"ogg":mime.contains("wav")?"wav":"mp3"):(mime.contains("png")?"png":mime.contains("webp")?"webp":"jpg");
         String name=UUID.randomUUID()+"."+ext;File file=new File(root(),name),part=new File(root(),name+".part");
-        try(InputStream in=activity.getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(part)){copy(in,out,kind.equals("audio")?MAX_FILE:20L*1024*1024);}catch(Exception e){part.delete();throw e;}
+        try(InputStream in=context.getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(part)){copy(in,out,kind.equals("audio")?MAX_FILE:20L*1024*1024);}catch(Exception e){part.delete();throw e;}
         if(!part.renameTo(file)){part.delete();throw new IOException("Ошибка сохранения");}
         return new JSONObject().put("url",PREFIX+name).put("mime",mime).put("codec",ext).put("size",file.length());
     }
@@ -103,17 +116,17 @@ public final class FckNative {
         JSONObject assets=new JSONObject();Set<String> names=refs(manifest.getJSONObject("records"));
         for(String n:names){File f=new File(root(),n);if(!f.isFile())throw new IOException("Отсутствует связанный файл");assets.put(n,new JSONObject().put("sha256",hash(f)).put("size",f.length()));}
         manifest.put("assets",assets);
-        try(ZipOutputStream zip=new ZipOutputStream(activity.getContentResolver().openOutputStream(uri,"wt"))){
+        try(ZipOutputStream zip=new ZipOutputStream(context.getContentResolver().openOutputStream(uri,"wt"))){
             zip.putNextEntry(new ZipEntry("manifest.json"));zip.write(manifest.toString().getBytes("UTF-8"));zip.closeEntry();
             for(String n:names){zip.putNextEntry(new ZipEntry("assets/"+n));try(InputStream in=new FileInputStream(new File(root(),n))){copy(in,zip,MAX_FILE);}zip.closeEntry();}
         }
         return new JSONObject().put("success",true);
     }
     private JSONObject importZip(Uri uri)throws Exception {
-        File stage=new File(activity.getCacheDir(),"fck-import-"+UUID.randomUUID());stage.mkdirs();
+        File stage=new File(context.getCacheDir(),"fck-import-"+UUID.randomUUID());stage.mkdirs();
         Set<String> entries=new HashSet<>();JSONObject manifest=null;long total=0;boolean keepStage=false;
         try {
-            try(ZipInputStream zip=new ZipInputStream(activity.getContentResolver().openInputStream(uri))){ZipEntry e;while((e=zip.getNextEntry())!=null){String n=e.getName();
+            try(ZipInputStream zip=new ZipInputStream(context.getContentResolver().openInputStream(uri))){ZipEntry e;while((e=zip.getNextEntry())!=null){String n=e.getName();
                 if(entries.size()>10000||!entries.add(n)||(!n.equals("manifest.json")&&!n.matches("assets/[a-f0-9-]+\\.[a-z0-9]+")))throw new IOException("Некорректная структура ZIP");
                 if(n.equals("manifest.json")){ByteArrayOutputStream out=new ByteArrayOutputStream();total+=copy(zip,out,16*1024*1024);manifest=new JSONObject(out.toString("UTF-8"));}
                 else {try(OutputStream out=new FileOutputStream(new File(stage,n.substring(7)))){total+=copy(zip,out,MAX_FILE);}}
@@ -163,5 +176,5 @@ public final class FckNative {
         catch(Exception e){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
     }
     private void doneError(String error){try{done(new JSONObject().put("error",error));}catch(JSONException ignored){}}
-    private void done(JSONObject data){busy=false;web.post(()->web.evaluateJavascript("FckFiles.complete("+data.toString()+")",null));}
+    private void done(JSONObject data){busy=false;post(()->web.evaluateJavascript("FckFiles.complete("+data.toString()+")",null));}
 }

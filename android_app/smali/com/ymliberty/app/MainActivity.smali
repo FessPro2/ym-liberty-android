@@ -114,6 +114,8 @@
 
     sput-object p0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
 
+    invoke-static {p0}, Lcom/ymliberty/app/FckNative;->attach(Landroid/app/Activity;)V
+
     # Open the persistent log file as early as possible so a failure during
     # startup is recorded. Logs go to
     #   /sdcard/Android/data/com.ymliberty.app/files/ymliberty-log.txt
@@ -301,6 +303,7 @@
     const/4 v0, 0x0
 
     sput-object v0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
+    invoke-static {v0}, Lcom/ymliberty/app/FckNative;->attach(Landroid/app/Activity;)V
 
     iget-object v0, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
 
