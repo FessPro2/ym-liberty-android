@@ -673,6 +673,10 @@ async function fetchLibrary(token) {
     state.user = data.user;
     state.tracks = data.tracks || [];
     state.likedTrackIds = new Set(state.tracks.map(t => String(t.id)));
+    if (state.currentTrack) {
+      syncPlayerLikeButton(state.likedTrackIds.has(String(state.currentTrack.id)));
+      syncNativeMedia();
+    }
     
     // Update UI
     dom.authModal.classList.add('hidden');
@@ -907,6 +911,7 @@ function enqueuePlayback(tracks, placement) {
     preloadNextTrack().catch(() => {});
   }
   renderQueuePanel();
+  syncNativeMedia();
   savePlaybackState();
   showToast(placement === 'next' ? 'Будет играть следующим' : 'Добавлено в очередь');
 }
@@ -924,6 +929,7 @@ async function extendArtistPlayback() {
       const seen = new Set(source.queue.map(t => String(t.id)));
       source.queue.push(...tracks.filter(t => !seen.has(String(t.id)) && seen.add(String(t.id))));
       source.page++;
+      syncNativeMedia();
       const total = Number(page.pager?.total || page.pager?.totalCount || 0);
       source.more = tracks.length > 0 && (total ? source.page*ARTIST_TRACK_PAGE_SIZE < total : tracks.length >= ARTIST_TRACK_PAGE_SIZE);
       if (!queuePanel.classList.contains('hidden')) renderQueuePanel();
@@ -1706,8 +1712,7 @@ function setupMediaSession() {
       activePlayer.play();
     });
     navigator.mediaSession.setActionHandler('pause', () => {
-      clearNoisyAutoResume();
-      activePlayer.pause();
+      window.handleMediaAction('pause');
     });
     navigator.mediaSession.setActionHandler('previoustrack', () => {
       playPrev();
@@ -1753,14 +1758,20 @@ function nativeRatings() {
     state.ratings = { token, ids: null, pending: false, retryAt: 0, busy: false };
   }
   const ratings = state.ratings;
-  if (!ratings.ids && !ratings.pending && Date.now() >= ratings.retryAt) {
+  if (!ratings.busy && !state.likeBusy && !ratings.pending && Date.now() >= ratings.retryAt) {
     ratings.pending = true;
+    const version = ratings.version || 0;
     YandexClient.getDislikedIds(token).then(ids => {
       if (state.ratings !== ratings || token !== state.token) return;
+      if (version !== (ratings.version || 0) || ratings.busy || state.likeBusy) return;
       ratings.ids = ids;
+      ratings.retryAt = Date.now() + 300000;
       syncNativeMedia();
     }).catch(() => {
       ratings.retryAt = Date.now() + 60000;
+      setTimeout(() => {
+        if (state.ratings === ratings && state.token === token && !state.mediaStopped) nativeRatings();
+      }, 60100);
     }).finally(() => { ratings.pending = false; });
   }
   return ratings;
@@ -1769,9 +1780,10 @@ function nativeRatings() {
 async function changeNativeDislike(id, enabled) {
   const ratings = state.ratings;
   if (!state.token || !ratings?.ids || ratings.token !== state.token ||
-      ratings.busy || dom.btnLike?.disabled || ratings.ids.has(id) === enabled ||
+      ratings.busy || state.likeBusy || dom.btnLike?.disabled || ratings.ids.has(id) === enabled ||
       String(state.currentTrack?.id) !== id) return;
   ratings.busy = true;
+  ratings.version = (ratings.version || 0) + 1;
   try {
     await YandexClient.setDislike(id, enabled, ratings.token);
     if (state.ratings !== ratings || state.token !== ratings.token) return;
@@ -1793,10 +1805,67 @@ async function changeNativeDislike(id, enabled) {
   }
 }
 
+// Keep Binder payloads small. A selection is valid only for the same queue slot.
+let carQueueSequence = Date.now() * 100;
+let carRows = [];
+function publishCarQueue() {
+  const bridge = window.AndroidBridge;
+  if (!bridge?.updateQueue) return;
+  const queue = state.queue || [];
+  const start = Math.max(0, state.queueIndex || 0);
+  const items = queue.slice(start, start + 61);
+  if (!items.length && state.currentTrack) items.push(state.currentTrack);
+  const byIndex = new Map(carRows.map(row => [row.index, row]));
+  carRows = items.map((item, offset) => {
+    const index = start + offset;
+    const prev = byIndex.get(index);
+    const key = prev && prev.item === item ? prev.key : ++carQueueSequence;
+    return { key, item, index };
+  });
+  const rows = carRows.map(({key, item}) => [
+    key, String(item?.title || item?.track?.title || 'Без названия').slice(0, 180),
+    formatArtistName(item?.artists || item?.artist || item?.track?.artists).slice(0, 180)
+  ]);
+  bridge.updateQueue(JSON.stringify(rows));
+}
+
+function chooseCarTrack(key) {
+  const row = carRows.find(entry => entry.key === key);
+  if (!row?.item || state.queue[row.index] !== row.item) return;
+  state.nextShuffleIndex = null;
+  state.queueIndex = row.index;
+  playQueueTrack(row.item);
+}
+
+async function playFromCar(query = '') {
+  clearNoisyAutoResume();
+  state.mediaStopped = false;
+  if (query.trim()) {
+    if (!state.token) return;
+    const request = ++playbackRequestId;
+    try {
+      const data = await YandexClient.search(query.trim(), state.token);
+      if (request !== playbackRequestId || !data?.tracks?.length) return;
+      state.queueMode = 'queue';
+      state.queue = data.tracks;
+      state.queueIndex = 0;
+      state.nextShuffleIndex = null;
+      playQueueTrack(state.queue[0]);
+    } catch (e) { console.warn('Car search unavailable', e); }
+    return;
+  }
+  if (state.isPlaying) return;
+  if (!state.currentTrack) return startVibe(true);
+  const request = playbackRequestId;
+  if (state.restoringStream) await state.restoringStream;
+  if (request === playbackRequestId && !state.isPlaying) handlePlayToggle();
+}
+
 function syncNativeMedia(title, artist, isPlaying, positionMs, durationMs, coverUrl) {
   if (state.mediaStopped && !state.isPlaying) return;
   if (window.AndroidBridge && typeof window.AndroidBridge.updateMedia === 'function') {
     try {
+      publishCarQueue();
       const curTitle = title || state.currentTrack?.title || 'YM Liberty';
       const curArtist = artist || state.currentTrack?.artist || 'Музыка';
       if (!curTitle || curTitle === 'YM Liberty') {
@@ -1825,7 +1894,7 @@ function syncNativeMedia(title, artist, isPlaying, positionMs, durationMs, cover
         likeAction = `${liked ? 'unlike' : 'like'}:${curTrackId}`;
         const ratings = nativeRatings();
         if (ratings.ids) {
-          const disliked = ratings.ids.has(curTrackId);
+          const disliked = !liked && ratings.ids.has(curTrackId);
           likeAction += `|${disliked ? 'undislike' : 'dislike'}:${curTrackId}`;
         }
       }
@@ -1841,7 +1910,8 @@ function syncNativeMedia(title, artist, isPlaying, positionMs, durationMs, cover
 }
 
 window.handleMediaAction = function(action) {
-  console.log("Native media action:", action);
+  if (typeof action === 'string' && action.startsWith('queue:')) return chooseCarTrack(Number(action.slice(6)));
+  if (typeof action === 'string' && action.startsWith('search:')) return playFromCar(action.slice(7));
   if (typeof action === 'string' && (action.startsWith('dislike:') || action.startsWith('undislike:'))) {
     return changeNativeDislike(action.slice(action.indexOf(':') + 1), action.startsWith('dislike:'));
   }
@@ -1857,8 +1927,7 @@ window.handleMediaAction = function(action) {
     clearNoisyAutoResume();
     handlePlayToggle();
   } else if (action === 'play') {
-    clearNoisyAutoResume();
-    if (!state.isPlaying) handlePlayToggle();
+    return playFromCar();
   } else if (action === 'stop') {
     state.mediaStopped = true;
     playbackRequestId++;
@@ -1869,6 +1938,8 @@ window.handleMediaAction = function(action) {
     updatePlayButtons();
     savePlaybackState(true);
   } else if (action === 'pause') {
+    playbackRequestId++;
+    resetCrossfadeState();
     clearNoisyAutoResume();
     try {
       activePlayer.pause();
@@ -2175,8 +2246,8 @@ function restorePlaybackState() {
     const session = JSON.parse(raw);
     if (!session || !session.track || !session.track.id) return;
 
-    state.queue = session.queue || [];
-    state.queueIndex = session.queueIndex || 0;
+    state.queue = Array.isArray(session.queue) && session.queue.length ? session.queue : [session.track];
+    state.queueIndex = Math.max(0, Math.min(state.queue.length - 1, Number(session.queueIndex) || 0));
     state.queueMode = session.queueMode || 'library';
     state.currentStation = session.currentStation || 'user:onyourwave';
     // Restore Rotor batch attribution so feedback is not silently dropped after
@@ -2270,7 +2341,7 @@ function restorePlaybackState() {
     const restoredStream = track.offlineUrl
       ? Promise.resolve({streamUrl:track.offlineUrl,isLiberty:track.isLiberty,audioSource:track.audioSource})
       : fetchTrackStream(track.id);
-    restoredStream.then(data => {
+    state.restoringStream = restoredStream.then(data => {
       if (state.currentTrack !== restoredTrack) return;
       if (data && data.streamUrl) {
         applyResolvedAudioSource(track.id, data);
@@ -2417,8 +2488,11 @@ if (dom.btnLike) {
     const trackId = String(state.currentTrack.id);
     const isLiked = state.likedTrackIds ? state.likedTrackIds.has(trackId) : false;
     const action = isLiked ? 'unlike' : 'like';
-    if (state.ratings?.busy) return;
-    const previousTracks = [...state.tracks];
+    if (state.ratings?.busy || state.likeBusy) return;
+    state.likeBusy = true;
+    if (state.ratings) state.ratings.version = (state.ratings.version || 0) + 1;
+    const previousIndex = state.tracks.findIndex(t => String(t.id) === trackId);
+    const previousTrack = state.tracks[previousIndex];
     dom.btnLike.disabled = true;
     animatePlayerLikeFeedback();
     
@@ -2454,18 +2528,19 @@ if (dom.btnLike) {
       if (!isLiked) state.ratings?.ids?.delete(trackId);
     } catch (e) {
       console.error('Like failed', e);
-      // Revert on failure
+      // Only roll back this track. The user may already be on another song.
+      state.tracks = state.tracks.filter(t => String(t.id) !== trackId);
       if (isLiked) {
         state.likedTrackIds.add(trackId);
-        syncPlayerLikeButton(true);
+        if (previousTrack) state.tracks.splice(previousIndex, 0, previousTrack);
       } else {
         state.likedTrackIds.delete(trackId);
-        syncPlayerLikeButton(false);
       }
-      state.tracks = previousTracks;
+      if (String(state.currentTrack?.id) === trackId) syncPlayerLikeButton(isLiked);
       renderTracks();
       showToast('Не удалось изменить коллекцию. Попробуйте ещё раз.');
     } finally {
+      state.likeBusy = false;
       dom.btnLike.disabled = false;
       syncNativeMedia();
     }
@@ -3021,6 +3096,7 @@ async function fetchMoreVibeTracks() {
         state.queue.splice(0, dropCount);
         state.queueIndex -= dropCount;
       }
+      if (state.queueIndex < state.queue.length) syncNativeMedia();
     }
   } catch(e) {
     console.error("Failed to fetch more vibe tracks", e);
@@ -5031,10 +5107,12 @@ function openActionSheet(track) {
     asLikeText.textContent = isLiked ? 'Удалить из коллекции' : 'Добавить в коллекцию';
 
     asBtnLike.onclick = async () => {
-      if (asBtnLike.disabled || state.ratings?.busy) return;
+      if (asBtnLike.disabled || state.ratings?.busy || state.likeBusy) return;
+      state.likeBusy = true;
+      if (state.ratings) state.ratings.version = (state.ratings.version || 0) + 1;
       asBtnLike.disabled = true;
       closeActionSheet();
-      const wasLiked = isLiked;
+      const wasLiked = state.likedTrackIds.has(trackId);
       const applyUI = (liked) => {
         if (state.likedTrackIds) {
           if (liked) state.likedTrackIds.add(trackId);
@@ -5067,6 +5145,7 @@ function openActionSheet(track) {
         applyUI(wasLiked);
         showToast('Сетевая ошибка', 'bi-wifi-off');
       } finally {
+        state.likeBusy = false;
         asBtnLike.disabled = false;
         syncNativeMedia();
       }

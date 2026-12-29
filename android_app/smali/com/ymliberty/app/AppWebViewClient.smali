@@ -245,3 +245,23 @@
     const/4 v0, 0x0
     return-object v0
 .end method
+
+.method public onPageFinished(Landroid/webkit/WebView;Ljava/lang/String;)V
+    .locals 2
+    invoke-super {p0, p1, p2}, Landroid/webkit/WebViewClient;->onPageFinished(Landroid/webkit/WebView;Ljava/lang/String;)V
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
+    if-ne p1, v0, :done
+    const-string v0, "file:///android_asset/www/index.html"
+    invoke-virtual {v0, p2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :done
+    const/4 v0, 0x1
+    sput-boolean v0, Lcom/ymliberty/app/MainActivity;->ready:Z
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->pending:Ljava/lang/String;
+    if-eqz v0, :done
+    const/4 v1, 0x0
+    sput-object v1, Lcom/ymliberty/app/MainActivity;->pending:Ljava/lang/String;
+    invoke-static {v0}, Lcom/ymliberty/app/MainActivity;->onMediaAction(Ljava/lang/String;)V
+    :done
+    return-void
+.end method

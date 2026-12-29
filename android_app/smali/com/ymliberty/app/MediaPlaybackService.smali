@@ -6,6 +6,8 @@
 .field public static sInstance:Lcom/ymliberty/app/MediaPlaybackService;
 
 # instance fields
+.field private mQueueJson:Ljava/lang/String;
+.field private mActiveQueueId:J
 .field private mStarted:Z
 .field private mArtist:Ljava/lang/String;
 
@@ -54,6 +56,8 @@
 
     const-string v0, ""
 
+    const/4 v1, 0x0
+    iput-object v1, p0, Lcom/ymliberty/app/MediaPlaybackService;->mCoverBitmap:Landroid/graphics/Bitmap;
     iput-object v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mCoverUrl:Ljava/lang/String;
 
     const/4 v0, 0x0
@@ -144,6 +148,11 @@
     .registers 2
     const/4 v0, 0x0
     iput-boolean v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mStarted:Z
+    iput-boolean v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mIsPlaying:Z
+    iput-boolean v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mNoisyResumePending:Z
+    invoke-direct {p0}, Lcom/ymliberty/app/MediaPlaybackService;->updateWakeLock()V
+    invoke-direct {p0}, Lcom/ymliberty/app/MediaPlaybackService;->cancelIdleShutdown()V
+    invoke-direct {p0}, Lcom/ymliberty/app/MediaPlaybackService;->updatePlaybackState()V
 
     :try_start_0
     const/4 v0, 0x1
@@ -898,6 +907,8 @@
 
     if-eqz v1, :cond_stale
 
+    iget-boolean v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mStarted:Z
+    if-eqz v0, :cond_stale
     iput-object p2, p0, Lcom/ymliberty/app/MediaPlaybackService;->mCoverBitmap:Landroid/graphics/Bitmap;
 
     invoke-direct {p0}, Lcom/ymliberty/app/MediaPlaybackService;->updateNotification()V
@@ -1165,6 +1176,7 @@
 
     sput-object v0, Lcom/ymliberty/app/MediaPlaybackService;->sInstance:Lcom/ymliberty/app/MediaPlaybackService;
 
+    invoke-static {}, Lcom/ymliberty/app/MainActivity;->releaseIfIdle()V
     invoke-super {p0}, Landroid/app/Service;->onDestroy()V
 
     return-void
@@ -1196,6 +1208,11 @@
     move-result v1
 
     if-eqz v1, :cond_53
+
+    const-string v0, "queueJson"
+    invoke-virtual {p1, v0}, Landroid/content/Intent;->getStringExtra(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    invoke-direct {p0, v0}, Lcom/ymliberty/app/MediaPlaybackService;->applyQueue(Ljava/lang/String;)V
 
     const-string v0, "title"
 
@@ -1292,6 +1309,8 @@
     move-result v1
 
     if-nez v1, :cond_4f
+    const/4 v1, 0x0
+    iput-object v1, p0, Lcom/ymliberty/app/MediaPlaybackService;->mCoverBitmap:Landroid/graphics/Bitmap;
 
     iput-object v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mCoverUrl:Ljava/lang/String;
 
@@ -1414,7 +1433,17 @@
 
     invoke-direct {v1}, Landroid/media/session/PlaybackState$Builder;-><init>()V
 
-    const-wide/16 v2, 0x777
+    # ACTION_SKIP_TO_QUEUE_ITEM only when the session has items.
+    iget-wide v2, p0, Lcom/ymliberty/app/MediaPlaybackService;->mActiveQueueId:J
+    const-wide/16 v4, 0x0
+    cmp-long v4, v2, v4
+    if-lez v4, :no_queue
+    invoke-virtual {v1, v2, v3}, Landroid/media/session/PlaybackState$Builder;->setActiveQueueItemId(J)Landroid/media/session/PlaybackState$Builder;
+    const-wide/16 v2, 0x1f77
+    goto :actions
+    :no_queue
+    const-wide/16 v2, 0xf77
+    :actions
 
     invoke-virtual {v1, v2, v3}, Landroid/media/session/PlaybackState$Builder;->setActions(J)Landroid/media/session/PlaybackState$Builder;
 
@@ -1609,4 +1638,71 @@
     :cond_ignored
     const/4 v0, 0x0
     return v0
+.end method
+
+# Each entry is [opaque queue ID, title, artist]. First row is now playing.
+.method private applyQueue(Ljava/lang/String;)V
+    .locals 12
+    if-eqz p1, :done
+    iget-object v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mQueueJson:Ljava/lang/String;
+    invoke-virtual {p1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :done
+    iget-object v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mMediaSession:Landroid/media/session/MediaSession;
+    if-eqz v0, :done
+    :try_start
+    new-instance v1, Lorg/json/JSONArray;
+    invoke-direct {v1, p1}, Lorg/json/JSONArray;-><init>(Ljava/lang/String;)V
+    invoke-virtual {v1}, Lorg/json/JSONArray;->length()I
+    move-result v2
+    new-instance v3, Ljava/util/ArrayList;
+    invoke-direct {v3}, Ljava/util/ArrayList;-><init>()V
+    const/4 v4, 0x0
+    const-wide/16 v10, -0x1
+    :loop
+    if-ge v4, v2, :publish
+    invoke-virtual {v1, v4}, Lorg/json/JSONArray;->getJSONArray(I)Lorg/json/JSONArray;
+    move-result-object v5
+    const/4 v6, 0x0
+    invoke-virtual {v5, v6}, Lorg/json/JSONArray;->getLong(I)J
+    move-result-wide v6
+    if-nez v4, :build
+    move-wide v10, v6
+    :build
+    new-instance v8, Landroid/media/MediaDescription$Builder;
+    invoke-direct {v8}, Landroid/media/MediaDescription$Builder;-><init>()V
+    invoke-static {v6, v7}, Ljava/lang/Long;->toString(J)Ljava/lang/String;
+    move-result-object v9
+    invoke-virtual {v8, v9}, Landroid/media/MediaDescription$Builder;->setMediaId(Ljava/lang/String;)Landroid/media/MediaDescription$Builder;
+    const/4 v9, 0x1
+    invoke-virtual {v5, v9}, Lorg/json/JSONArray;->getString(I)Ljava/lang/String;
+    move-result-object v9
+    invoke-virtual {v8, v9}, Landroid/media/MediaDescription$Builder;->setTitle(Ljava/lang/CharSequence;)Landroid/media/MediaDescription$Builder;
+    const/4 v9, 0x2
+    invoke-virtual {v5, v9}, Lorg/json/JSONArray;->getString(I)Ljava/lang/String;
+    move-result-object v5
+    invoke-virtual {v8, v5}, Landroid/media/MediaDescription$Builder;->setSubtitle(Ljava/lang/CharSequence;)Landroid/media/MediaDescription$Builder;
+    invoke-virtual {v8}, Landroid/media/MediaDescription$Builder;->build()Landroid/media/MediaDescription;
+    move-result-object v5
+    new-instance v8, Landroid/media/session/MediaSession$QueueItem;
+    invoke-direct {v8, v5, v6, v7}, Landroid/media/session/MediaSession$QueueItem;-><init>(Landroid/media/MediaDescription;J)V
+    invoke-virtual {v3, v8}, Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z
+    add-int/lit8 v4, v4, 0x1
+    goto :loop
+    :publish
+    const-string v1, "Очередь воспроизведения"
+    invoke-virtual {v0, v1}, Landroid/media/session/MediaSession;->setQueueTitle(Ljava/lang/CharSequence;)V
+    invoke-virtual {v0, v3}, Landroid/media/session/MediaSession;->setQueue(Ljava/util/List;)V
+    iput-wide v10, p0, Lcom/ymliberty/app/MediaPlaybackService;->mActiveQueueId:J
+    iput-object p1, p0, Lcom/ymliberty/app/MediaPlaybackService;->mQueueJson:Ljava/lang/String;
+    :try_end
+    .catch Ljava/lang/Exception; {:try_start .. :try_end} :failed
+    :done
+    return-void
+    :failed
+    move-exception v0
+    const-string v1, "YM Liberty"
+    const-string v2, "Queue update failed"
+    invoke-static {v1, v2, v0}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
+    return-void
 .end method

@@ -22,6 +22,7 @@ jobs:
           set -euo pipefail
           node --check android_app/assets/www/app.js
           node --check android_app/assets/www/yandex.js
+          node tools/test-car.cjs
           curl -fsSL --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar -o "$RUNNER_TEMP/apktool.jar"
           java -jar "$RUNNER_TEMP/apktool.jar" b android_app -o "$RUNNER_TEMP/raw.apk"
           tools=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -1)

@@ -6,6 +6,8 @@
 .field private final mContext:Landroid/content/Context;
 
 # direct methods
+.field private volatile queueJson:Ljava/lang/String;
+
 .method public constructor <init>(Landroid/content/Context;)V
     .registers 2
 
@@ -162,6 +164,10 @@
 
     invoke-virtual {v0, v1, p6}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
 
+    const-string v1, "queueJson"
+    iget-object v2, p0, Lcom/ymliberty/app/AndroidBridge;->queueJson:Ljava/lang/String;
+    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
+
     const-string v1, "likeAction"
 
     invoke-virtual {v0, v1, p7}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
@@ -211,7 +217,7 @@
 
     if-lt v0, v1, :cond_perm_done
 
-    iget-object v0, p0, Lcom/ymliberty/app/AndroidBridge;->mContext:Landroid/content/Context;
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
 
     instance-of v1, v0, Landroid/app/Activity;
 
@@ -576,9 +582,7 @@
     .annotation runtime Landroid/webkit/JavascriptInterface;
     .end annotation
     :try_start_api
-    sget-object v0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
-    if-eqz v0, :api_failed
-    iget-object v0, v0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
     if-eqz v0, :api_failed
     new-instance v1, Lcom/ymliberty/app/YandexRequestRunnable;
     invoke-direct {v1, v0, p1, p2}, Lcom/ymliberty/app/YandexRequestRunnable;-><init>(Landroid/webkit/WebView;Ljava/lang/String;Ljava/lang/String;)V
@@ -668,4 +672,12 @@
     const/4 v0, 0x0
 
     return v0
+.end method
+
+.method public updateQueue(Ljava/lang/String;)V
+    .locals 0
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+    iput-object p1, p0, Lcom/ymliberty/app/AndroidBridge;->queueJson:Ljava/lang/String;
+    return-void
 .end method

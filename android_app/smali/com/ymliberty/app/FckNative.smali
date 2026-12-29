@@ -20,13 +20,13 @@
 
 .field private static final WORKER:Ljava/util/concurrent/ExecutorService;
 
-.field private static instance:Lcom/ymliberty/app/FckNative;
+.field static instance:Lcom/ymliberty/app/FckNative;
 
 
 # instance fields
 .field private action:Ljava/lang/String;
 
-.field private final activity:Landroid/app/Activity;
+.field private final appContext:Landroid/content/Context;
 
 .field private argument:Ljava/lang/String;
 
@@ -75,7 +75,7 @@
     return-void
 .end method
 
-.method private constructor <init>(Landroid/app/Activity;Landroid/webkit/WebView;)V
+.method private constructor <init>(Landroid/content/Context;Landroid/webkit/WebView;)V
     .registers 4
 
     .line 28
@@ -95,7 +95,7 @@
     iput-object v0, p0, Lcom/ymliberty/app/FckNative;->publishedNames:Ljava/util/Set;
 
     .line 28
-    iput-object p1, p0, Lcom/ymliberty/app/FckNative;->activity:Landroid/app/Activity;
+    iput-object p1, p0, Lcom/ymliberty/app/FckNative;->appContext:Landroid/content/Context;
 
     iput-object p2, p0, Lcom/ymliberty/app/FckNative;->web:Landroid/webkit/WebView;
 
@@ -163,9 +163,9 @@
     .end annotation
 
     .line 84
-    iget-object v0, p0, Lcom/ymliberty/app/FckNative;->activity:Landroid/app/Activity;
+    iget-object v0, p0, Lcom/ymliberty/app/FckNative;->appContext:Landroid/content/Context;
 
-    invoke-virtual {v0}, Landroid/app/Activity;->getContentResolver()Landroid/content/ContentResolver;
+    invoke-virtual {v0}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
 
     move-result-object v0
 
@@ -357,9 +357,9 @@
 
     .line 88
     :try_start_aa
-    iget-object v6, p0, Lcom/ymliberty/app/FckNative;->activity:Landroid/app/Activity;
+    iget-object v6, p0, Lcom/ymliberty/app/FckNative;->appContext:Landroid/content/Context;
 
-    invoke-virtual {v6}, Landroid/app/Activity;->getContentResolver()Landroid/content/ContentResolver;
+    invoke-virtual {v6}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
 
     move-result-object v6
 
@@ -558,7 +558,7 @@
 
     invoke-direct {v1, p0, p1}, Lcom/ymliberty/app/FckNative$$ExternalSyntheticLambda1;-><init>(Lcom/ymliberty/app/FckNative;Lorg/json/JSONObject;)V
 
-    invoke-virtual {v0, v1}, Landroid/webkit/WebView;->post(Ljava/lang/Runnable;)Z
+    invoke-static {v0, v1}, Lcom/ymliberty/app/MainActivity;->postToPlayer(Landroid/webkit/WebView;Ljava/lang/Runnable;)Z
 
     return-void
 .end method
@@ -692,9 +692,9 @@
     .line 106
     new-instance v0, Ljava/util/zip/ZipOutputStream;
 
-    iget-object v2, p0, Lcom/ymliberty/app/FckNative;->activity:Landroid/app/Activity;
+    iget-object v2, p0, Lcom/ymliberty/app/FckNative;->appContext:Landroid/content/Context;
 
-    invoke-virtual {v2}, Landroid/app/Activity;->getContentResolver()Landroid/content/ContentResolver;
+    invoke-virtual {v2}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
 
     move-result-object v2
 
@@ -1296,9 +1296,9 @@
     .line 113
     new-instance v0, Ljava/io/File;
 
-    iget-object v1, p0, Lcom/ymliberty/app/FckNative;->activity:Landroid/app/Activity;
+    iget-object v1, p0, Lcom/ymliberty/app/FckNative;->appContext:Landroid/content/Context;
 
-    invoke-virtual {v1}, Landroid/app/Activity;->getCacheDir()Ljava/io/File;
+    invoke-virtual {v1}, Landroid/content/Context;->getCacheDir()Ljava/io/File;
 
     move-result-object v1
 
@@ -1339,9 +1339,9 @@
     :try_start_2b
     new-instance v3, Ljava/util/zip/ZipInputStream;
 
-    iget-object v4, p0, Lcom/ymliberty/app/FckNative;->activity:Landroid/app/Activity;
+    iget-object v4, p0, Lcom/ymliberty/app/FckNative;->appContext:Landroid/content/Context;
 
-    invoke-virtual {v4}, Landroid/app/Activity;->getContentResolver()Landroid/content/ContentResolver;
+    invoke-virtual {v4}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
 
     move-result-object v4
 
@@ -1861,13 +1861,13 @@
     throw p1
 .end method
 
-.method public static install(Landroid/app/Activity;Landroid/webkit/WebView;)V
+.method public static install(Landroid/content/Context;Landroid/webkit/WebView;)V
     .registers 3
 
     .line 30
     new-instance v0, Lcom/ymliberty/app/FckNative;
 
-    invoke-direct {v0, p0, p1}, Lcom/ymliberty/app/FckNative;-><init>(Landroid/app/Activity;Landroid/webkit/WebView;)V
+    invoke-direct {v0, p0, p1}, Lcom/ymliberty/app/FckNative;-><init>(Landroid/content/Context;Landroid/webkit/WebView;)V
 
     sput-object v0, Lcom/ymliberty/app/FckNative;->instance:Lcom/ymliberty/app/FckNative;
 
@@ -2328,9 +2328,9 @@
     .line 32
     new-instance v0, Ljava/io/File;
 
-    iget-object v1, p0, Lcom/ymliberty/app/FckNative;->activity:Landroid/app/Activity;
+    iget-object v1, p0, Lcom/ymliberty/app/FckNative;->appContext:Landroid/content/Context;
 
-    invoke-virtual {v1}, Landroid/app/Activity;->getFilesDir()Ljava/io/File;
+    invoke-virtual {v1}, Landroid/content/Context;->getFilesDir()Ljava/io/File;
 
     move-result-object v1
 
@@ -2800,7 +2800,7 @@
 
     .line 44
     :cond_3f
-    iget-object p1, p0, Lcom/ymliberty/app/FckNative;->activity:Landroid/app/Activity;
+    sget-object p1, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
 
     const/16 p2, 0x1807
 
@@ -3159,7 +3159,7 @@
 
     invoke-direct {v0, p0, p2, v1}, Lcom/ymliberty/app/FckNative$$ExternalSyntheticLambda0;-><init>(Lcom/ymliberty/app/FckNative;Ljava/lang/String;Lorg/json/JSONObject;)V
 
-    invoke-virtual {p1, v0}, Landroid/webkit/WebView;->post(Ljava/lang/Runnable;)Z
+    invoke-static {p1, v0}, Lcom/ymliberty/app/MainActivity;->postToPlayer(Landroid/webkit/WebView;Ljava/lang/Runnable;)Z
 
     return-void
 .end method
@@ -3418,13 +3418,18 @@
     iput-object p2, p0, Lcom/ymliberty/app/FckNative;->argument:Ljava/lang/String;
 
     .line 39
-    iget-object v0, p0, Lcom/ymliberty/app/FckNative;->activity:Landroid/app/Activity;
-
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
+    if-nez v0, :has_ui
+    const-string v0, "Откройте приложение на телефоне для работы с файлами"
+    invoke-direct {p0, v0}, Lcom/ymliberty/app/FckNative;->doneError(Ljava/lang/String;)V
+    goto :finish_request
+    :has_ui
     new-instance v1, Lcom/ymliberty/app/FckNative$$ExternalSyntheticLambda4;
 
     invoke-direct {v1, p0, p1, p2}, Lcom/ymliberty/app/FckNative$$ExternalSyntheticLambda4;-><init>(Lcom/ymliberty/app/FckNative;Ljava/lang/String;Ljava/lang/String;)V
 
     invoke-virtual {v0, v1}, Landroid/app/Activity;->runOnUiThread(Ljava/lang/Runnable;)V
+    :finish_request
     :try_end_52
     .catchall {:try_start_42 .. :try_end_52} :catchall_54
 

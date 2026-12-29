@@ -2,8 +2,12 @@
 .super Landroid/app/Activity;
 .source "MainActivity.java"
 
+# Shared by the phone UI and Android Auto. Only main thread creates the WebView.
+.field public static volatile player:Landroid/webkit/WebView;
+.field public static pending:Ljava/lang/String;
+.field public static ready:Z
 # static fields
-.field public static sInstance:Lcom/ymliberty/app/MainActivity;
+.field public static volatile sInstance:Lcom/ymliberty/app/MainActivity;
 
 # instance fields
 .field public mWebView:Landroid/webkit/WebView;
@@ -20,19 +24,20 @@
 .method public static onMediaAction(Ljava/lang/String;)V
     .registers 4
 
-    sget-object v0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
-
-    if-eqz v0, :cond_exit
-
-    iget-object v1, v0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
+    sget-object v1, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
 
     if-eqz v1, :cond_exit
 
+    sget-boolean v0, Lcom/ymliberty/app/MainActivity;->ready:Z
+    if-nez v0, :deliver
+    sput-object p0, Lcom/ymliberty/app/MainActivity;->pending:Ljava/lang/String;
+    return-void
+    :deliver
     new-instance v2, Lcom/ymliberty/app/MediaActionRunnable;
 
     invoke-direct {v2, v1, p0}, Lcom/ymliberty/app/MediaActionRunnable;-><init>(Landroid/webkit/WebView;Ljava/lang/String;)V
 
-    invoke-virtual {v1, v2}, Landroid/webkit/WebView;->post(Ljava/lang/Runnable;)Z
+    invoke-static {v1, v2}, Lcom/ymliberty/app/MainActivity;->postToPlayer(Landroid/webkit/WebView;Ljava/lang/Runnable;)Z
 
     :cond_exit
     return-void
@@ -41,11 +46,7 @@
 .method public static onMediaSeek(J)V
     .registers 5
 
-    sget-object v0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
-
-    if-eqz v0, :cond_exit
-
-    iget-object v1, v0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
+    sget-object v1, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
 
     if-eqz v1, :cond_exit
 
@@ -53,7 +54,7 @@
 
     invoke-direct {v2, v1, p0, p1}, Lcom/ymliberty/app/MediaSeekRunnable;-><init>(Landroid/webkit/WebView;J)V
 
-    invoke-virtual {v1, v2}, Landroid/webkit/WebView;->post(Ljava/lang/Runnable;)Z
+    invoke-static {v1, v2}, Lcom/ymliberty/app/MainActivity;->postToPlayer(Landroid/webkit/WebView;Ljava/lang/Runnable;)Z
 
     :cond_exit
     return-void
@@ -280,12 +281,64 @@
     :catch_perm
     :cond_skip_perm
 
-    # Create and setup WebView
+    invoke-static {p0}, Lcom/ymliberty/app/MainActivity;->acquire(Landroid/content/Context;)Landroid/webkit/WebView;
+    move-result-object v0
+    iput-object v0, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->setContentView(Landroid/view/View;)V
+
+    const-string v0, "APP"
+
+    const-string v1, "WebView loaded index.html"
+
+    invoke-static {v0, v1}, Lcom/ymliberty/app/YMLogger;->log(Ljava/lang/String;Ljava/lang/String;)V
+
+    return-void
+.end method
+
+.method protected onDestroy()V
+    .registers 2
+
+    const/4 v0, 0x0
+
+    sput-object v0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
+
+    iget-object v0, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
+
+    if-eqz v0, :cond_7
+
+    invoke-static {v0}, Lcom/ymliberty/app/MainActivity;->detach(Landroid/webkit/WebView;)V
+
+    :cond_7
+    invoke-super {p0}, Landroid/app/Activity;->onDestroy()V
+
+    return-void
+.end method
+
+.method protected onActivityResult(IILandroid/content/Intent;)V
+    .locals 1
+    invoke-static {p1, p2, p3}, Lcom/ymliberty/app/FckNative;->result(IILandroid/content/Intent;)Z
+    move-result v0
+    if-nez v0, :fck_result_done
+    invoke-super {p0, p1, p2, p3}, Landroid/app/Activity;->onActivityResult(IILandroid/content/Intent;)V
+    :fck_result_done
+    return-void
+.end method
+
+.method public static acquire(Landroid/content/Context;)Landroid/webkit/WebView;
+    .locals 5
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
+    if-eqz v0, :create
+    return-object v0
+    :create
+    invoke-virtual {p0}, Landroid/content/Context;->getApplicationContext()Landroid/content/Context;
+    move-result-object p0
+    const/4 v0, 0x1
     new-instance v1, Landroid/webkit/WebView;
 
     invoke-direct {v1, p0}, Landroid/webkit/WebView;-><init>(Landroid/content/Context;)V
 
-    iput-object v1, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
+    sput-object v1, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
+    sput-object v1, Lcom/ymliberty/app/FckNative;->instance:Lcom/ymliberty/app/FckNative;
 
     invoke-virtual {v1}, Landroid/webkit/WebView;->getSettings()Landroid/webkit/WebSettings;
 
@@ -314,7 +367,7 @@
     invoke-virtual {v1, v0}, Landroid/webkit/WebSettings;->setJavaScriptCanOpenWindowsAutomatically(Z)V
 
     # Register AndroidBridge
-    iget-object v1, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
+    sget-object v1, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
 
     new-instance v2, Lcom/ymliberty/app/AndroidBridge;
 
@@ -324,7 +377,7 @@
 
     invoke-virtual {v1, v2, v3}, Landroid/webkit/WebView;->addJavascriptInterface(Ljava/lang/Object;Ljava/lang/String;)V
 
-    iget-object v0, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
 
     new-instance v1, Lcom/ymliberty/app/AppWebViewClient;
 
@@ -332,7 +385,7 @@
 
     invoke-virtual {v0, v1}, Landroid/webkit/WebView;->setWebViewClient(Landroid/webkit/WebViewClient;)V
 
-    iget-object v0, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
 
     new-instance v1, Landroid/webkit/WebChromeClient;
 
@@ -340,52 +393,55 @@
 
     invoke-virtual {v0, v1}, Landroid/webkit/WebView;->setWebChromeClient(Landroid/webkit/WebChromeClient;)V
 
-    iget-object v0, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
-
-    invoke-virtual {p0, v0}, Landroid/app/Activity;->setContentView(Landroid/view/View;)V
-
-    iget-object v0, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
-
-    invoke-static {p0, v0}, Lcom/ymliberty/app/FckNative;->install(Landroid/app/Activity;Landroid/webkit/WebView;)V
-
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
+    invoke-static {p0, v0}, Lcom/ymliberty/app/FckNative;->install(Landroid/content/Context;Landroid/webkit/WebView;)V
     const-string v1, "file:///android_asset/www/index.html"
-
     invoke-virtual {v0, v1}, Landroid/webkit/WebView;->loadUrl(Ljava/lang/String;)V
-
-    const-string v0, "APP"
-
-    const-string v1, "WebView loaded index.html"
-
-    invoke-static {v0, v1}, Lcom/ymliberty/app/YMLogger;->log(Ljava/lang/String;Ljava/lang/String;)V
-
-    return-void
+    return-object v0
 .end method
 
-.method protected onDestroy()V
-    .registers 2
-
-    const/4 v0, 0x0
-
-    sput-object v0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
-
-    iget-object v0, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
-
-    if-eqz v0, :cond_7
-
-    invoke-virtual {v0}, Landroid/webkit/WebView;->destroy()V
-
-    :cond_7
-    invoke-super {p0}, Landroid/app/Activity;->onDestroy()V
-
-    return-void
-.end method
-
-.method protected onActivityResult(IILandroid/content/Intent;)V
+.method private static detach(Landroid/webkit/WebView;)V
     .locals 1
-    invoke-static {p1, p2, p3}, Lcom/ymliberty/app/FckNative;->result(IILandroid/content/Intent;)Z
-    move-result v0
-    if-nez v0, :fck_result_done
-    invoke-super {p0, p1, p2, p3}, Landroid/app/Activity;->onActivityResult(IILandroid/content/Intent;)V
-    :fck_result_done
+    invoke-virtual {p0}, Landroid/view/View;->getParent()Landroid/view/ViewParent;
+    move-result-object v0
+    if-eqz v0, :done
+    check-cast v0, Landroid/view/ViewGroup;
+    invoke-virtual {v0, p0}, Landroid/view/ViewGroup;->removeView(Landroid/view/View;)V
+    :done
+    invoke-static {}, Lcom/ymliberty/app/MainActivity;->releaseIfIdle()V
     return-void
+.end method
+
+.method public static releaseIfIdle()V
+    .locals 2
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
+    if-nez v0, :done
+    sget-object v0, Lcom/ymliberty/app/MediaPlaybackService;->sInstance:Lcom/ymliberty/app/MediaPlaybackService;
+    if-nez v0, :done
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
+    if-eqz v0, :done
+    const/4 v1, 0x0
+    sput-object v1, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
+    sput-object v1, Lcom/ymliberty/app/MainActivity;->pending:Ljava/lang/String;
+    sput-boolean v1, Lcom/ymliberty/app/MainActivity;->ready:Z
+    invoke-virtual {v0}, Landroid/webkit/WebView;->destroy()V
+    :done
+    return-void
+.end method
+ 
+# View.post queues work until attachment. Auto playback has no window.
+.method public static postToPlayer(Landroid/webkit/WebView;Ljava/lang/Runnable;)Z
+    .locals 2
+    sget-object v0, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
+    if-ne p0, v0, :stale
+    new-instance v0, Landroid/os/Handler;
+    invoke-static {}, Landroid/os/Looper;->getMainLooper()Landroid/os/Looper;
+    move-result-object v1
+    invoke-direct {v0, v1}, Landroid/os/Handler;-><init>(Landroid/os/Looper;)V
+    invoke-virtual {v0, p1}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z
+    move-result v0
+    return v0
+    :stale
+    const/4 v0, 0x0
+    return v0
 .end method

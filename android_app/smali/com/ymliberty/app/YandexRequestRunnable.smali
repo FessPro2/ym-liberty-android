@@ -136,7 +136,7 @@
     move-object v10, v5
     const-string v11, ""
     invoke-direct/range {v6 .. v11}, Lcom/ymliberty/app/YandexResponseRunnable;-><init>(Landroid/webkit/WebView;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)V
-    invoke-virtual {v7, v6}, Landroid/webkit/WebView;->post(Ljava/lang/Runnable;)Z
+    invoke-static {v7, v6}, Lcom/ymliberty/app/MainActivity;->postToPlayer(Landroid/webkit/WebView;Ljava/lang/Runnable;)Z
     :try_end_request
     .catch Ljava/lang/Throwable; {:try_start_request .. :try_end_request} :request_error
     return-void
@@ -159,6 +159,6 @@
     const-string v10, ""
     const-string v11, "Запрос к Яндексу не выполнен"
     invoke-direct/range {v6 .. v11}, Lcom/ymliberty/app/YandexResponseRunnable;-><init>(Landroid/webkit/WebView;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)V
-    invoke-virtual {v7, v6}, Landroid/webkit/WebView;->post(Ljava/lang/Runnable;)Z
+    invoke-static {v7, v6}, Lcom/ymliberty/app/MainActivity;->postToPlayer(Landroid/webkit/WebView;Ljava/lang/Runnable;)Z
     return-void
 .end method

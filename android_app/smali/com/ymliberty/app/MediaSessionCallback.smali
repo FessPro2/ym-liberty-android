@@ -37,7 +37,11 @@
 .end method
 
 .method public onPlay()V
-    .registers 2
+    .locals 2
+    sget-object v0, Lcom/ymliberty/app/MediaPlaybackService;->sInstance:Lcom/ymliberty/app/MediaPlaybackService;
+    if-eqz v0, :play
+    invoke-static {v0}, Lcom/ymliberty/app/MainActivity;->acquire(Landroid/content/Context;)Landroid/webkit/WebView;
+    :play
 
     invoke-static {}, Lcom/ymliberty/app/MediaPlaybackService;->clearNoisyResume()V
     const-string v0, "play"
@@ -103,6 +107,36 @@
     move-result v0
     if-eqz v0, :done
     invoke-virtual {p0}, Lcom/ymliberty/app/MediaSessionCallback;->onPlay()V
+    :done
+    return-void
+.end method
+
+.method public onSkipToQueueItem(J)V
+    .locals 2
+    const-string v0, "queue:"
+    invoke-static {p1, p2}, Ljava/lang/Long;->toString(J)Ljava/lang/String;
+    move-result-object v1
+    invoke-virtual {v0, v1}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    invoke-static {v0}, Lcom/ymliberty/app/MainActivity;->onMediaAction(Ljava/lang/String;)V
+    return-void
+.end method
+ 
+.method public onPlayFromSearch(Ljava/lang/String;Landroid/os/Bundle;)V
+    .locals 2
+    invoke-static {p1}, Landroid/text/TextUtils;->isEmpty(Ljava/lang/CharSequence;)Z
+    move-result v0
+    if-eqz v0, :search
+    invoke-virtual {p0}, Lcom/ymliberty/app/MediaSessionCallback;->onPlay()V
+    return-void
+    :search
+    sget-object v0, Lcom/ymliberty/app/MediaPlaybackService;->sInstance:Lcom/ymliberty/app/MediaPlaybackService;
+    if-eqz v0, :done
+    invoke-static {v0}, Lcom/ymliberty/app/MainActivity;->acquire(Landroid/content/Context;)Landroid/webkit/WebView;
+    const-string v0, "search:"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v1
+    invoke-static {v1}, Lcom/ymliberty/app/MainActivity;->onMediaAction(Ljava/lang/String;)V
     :done
     return-void
 .end method

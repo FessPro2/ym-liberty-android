@@ -1333,9 +1333,10 @@ const YandexClient = {
         ...this.getHeaders(token),
         'Content-Type': 'application/x-www-form-urlencoded'
       },
-      body: `track-ids=${trackId}`
+      body: 'track-ids=' + encodeURIComponent(trackId)
     });
-    return { success: res.ok };
+    const data = await res.json();
+    return { success: res.ok && !data?.error && data?.result != null };
   },
 
   async getFeed(token) {
