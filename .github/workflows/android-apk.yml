@@ -1,0 +1,53 @@
+name: Build Android APK
+on:
+  push:
+    branches: [main, feature/android-auto]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble and align
+        run: |
+          set -euo pipefail
+          node --check android_app/assets/www/app.js
+          node --check android_app/assets/www/yandex.js
+          curl -fsSL --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar -o "$RUNNER_TEMP/apktool.jar"
+          java -jar "$RUNNER_TEMP/apktool.jar" b android_app -o "$RUNNER_TEMP/raw.apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -1)
+          echo "BT=$(dirname "$tools")" >> "$GITHUB_ENV"
+          "$tools" -f -p 4 "$RUNNER_TEMP/raw.apk" "$RUNNER_TEMP/aligned.apk"
+      - name: Sign and verify test APK
+        env:
+          STORE: ${{ secrets.YM_KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.YM_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.YM_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          ks="$RUNNER_TEMP/test.jks"
+          trap 'rm -f "$ks"' EXIT
+          if [[ -n "$STORE" ]]; then
+            printf '%s' "$STORE" | base64 -d > "$ks"
+          else
+            export PASS=$(openssl rand -hex 20)
+            ALIAS=debug
+            keytool -genkeypair -keystore "$ks" -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 3650 -storepass:env PASS -keypass:env PASS -dname "CN=YM Liberty Test"
+            echo "::warning::Temporary signing key. Updates require the same signing key."
+          fi
+          "$BT/apksigner" sign --ks "$ks" --ks-key-alias "$ALIAS" --ks-pass env:PASS --key-pass env:PASS --out YM-Liberty-Auto.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --verbose --print-certs YM-Liberty-Auto.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YM-Liberty-Auto-${{ github.run_number }}
+          path: YM-Liberty-Auto.apk
+          if-no-files-found: error
