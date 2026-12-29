@@ -6,6 +6,7 @@
 .field public static sInstance:Lcom/ymliberty/app/MediaPlaybackService;
 
 # instance fields
+.field private mStarted:Z
 .field private mArtist:Ljava/lang/String;
 
 .field private mCoverBitmap:Landroid/graphics/Bitmap;
@@ -18,7 +19,7 @@
 
 .field private mLikeAction:Ljava/lang/String;
 
-.field private mMediaSession:Landroid/media/session/MediaSession;
+.field mMediaSession:Landroid/media/session/MediaSession;
 
 .field private mPositionMs:J
 
@@ -140,6 +141,8 @@
 
 .method private stopForegroundAndSelf()V
     .registers 2
+    const/4 v0, 0x0
+    iput-boolean v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mStarted:Z
 
     :try_start_0
     const/4 v0, 0x1
@@ -873,7 +876,8 @@
 .method public onBind(Landroid/content/Intent;)Landroid/os/IBinder;
     .registers 3
 
-    const/4 v0, 0x0
+    new-instance v0, Landroid/os/Binder;
+    invoke-direct {v0}, Landroid/os/Binder;-><init>()V
 
     return-object v0
 .end method
@@ -934,7 +938,7 @@
 
     invoke-static {v0, v1}, Lcom/ymliberty/app/YMLogger;->log(Ljava/lang/String;Ljava/lang/String;)V
 
-    invoke-direct {p0}, Lcom/ymliberty/app/MediaPlaybackService;->startImmediateForeground()V
+
 
     :try_start_0
     const-string v0, "power"
@@ -1081,12 +1085,7 @@
     move-exception v0
     :audio_callback_done
 
-    :try_start_init_fgs
-    invoke-direct {p0}, Lcom/ymliberty/app/MediaPlaybackService;->updateNotification()V
-    :try_end_init_fgs
-    .catch Ljava/lang/Throwable; {:try_start_init_fgs .. :try_end_init_fgs} :catch_init_fgs
-
-    :catch_init_fgs
+    invoke-direct {p0}, Lcom/ymliberty/app/MediaPlaybackService;->updatePlaybackState()V
     return-void
 .end method
 
@@ -1172,6 +1171,14 @@
 
 .method public onStartCommand(Landroid/content/Intent;II)I
     .registers 9
+
+    # A browser bind alone must not start a foreground notification.
+    iget-boolean v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mStarted:Z
+    if-nez v0, :already_started
+    const/4 v0, 0x1
+    iput-boolean v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mStarted:Z
+    invoke-direct {p0}, Lcom/ymliberty/app/MediaPlaybackService;->startImmediateForeground()V
+    :already_started
 
     if-eqz p1, :cond_71
 
@@ -1390,7 +1397,7 @@
 
     invoke-direct {v1}, Landroid/media/session/PlaybackState$Builder;-><init>()V
 
-    const-wide/16 v2, 0x377
+    const-wide/16 v2, 0x777
 
     invoke-virtual {v1, v2, v3}, Landroid/media/session/PlaybackState$Builder;->setActions(J)Landroid/media/session/PlaybackState$Builder;
 

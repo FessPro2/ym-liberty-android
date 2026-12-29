@@ -95,3 +95,14 @@
     :media_stop_done
     return-void
 .end method
+
+.method public onPlayFromMediaId(Ljava/lang/String;Landroid/os/Bundle;)V
+    .locals 1
+    const-string v0, "resume"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :done
+    invoke-virtual {p0}, Lcom/ymliberty/app/MediaSessionCallback;->onPlay()V
+    :done
+    return-void
+.end method
