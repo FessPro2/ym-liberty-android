@@ -44,3 +44,21 @@ button.jam-open.live::before { content:"● "; color:#166b43; }
 #jam #jam-invite input { font:13px monospace; }
 #jam .jam-row.song strong, #jam .jam-row.song span { text-align:left; }
 #jam { touch-action:pan-y; }
+
+/* Leave a separate tap target for track actions, even on narrow screens. */
+#full-player.player-view .full-player-header.player-top {
+  grid-template-columns: 48px minmax(0,1fr) auto;
+}
+#full-player .full-player-header-actions { gap:4px; }
+#full-player .full-player-context { min-width:0; overflow:hidden; padding:0 6px; }
+#full-player .full-player-context > span {
+  max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+#full-player #player-jam {
+  display:inline-flex; align-items:center; justify-content:center;
+  gap:4px; min-height:40px; margin:0; padding:8px 13px;
+  font-weight:650; font-size:14px; touch-action:manipulation;
+}
+@media (max-width:350px), (max-height:430px) {
+  #full-player #player-jam { padding:6px 10px; min-height:36px; }
+}
