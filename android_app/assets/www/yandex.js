@@ -1292,6 +1292,29 @@ const YandexClient = {
     return { success: res.ok&&!changed.error, playlist: changed.result ? {...changed.result, coverUri:FckCatalog.image(changed.result)} : null };
   },
 
+  async getDislikedIds(token) {
+    const uid = await this.getUid(token);
+    const res = await yandexFetch(`https://api.music.yandex.net/users/${uid}/dislikes/tracks`, {
+      headers: this.getHeaders(token)
+    });
+    const data = await res.json();
+    const library = data?.result?.library;
+    if (!res.ok || data.error || !library) throw new Error('Dislikes unavailable');
+    return new Set((library.tracks || []).map(track => String(track.id)));
+  },
+
+  async setDislike(trackId, enabled, token) {
+    const uid = await this.getUid(token);
+    const endpoint = enabled ? 'add-multiple' : 'remove';
+    const res = await yandexFetch(`https://api.music.yandex.net/users/${uid}/dislikes/tracks/${endpoint}`, {
+      method: 'POST',
+      headers: { ...this.getHeaders(token), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'track-ids=' + encodeURIComponent(trackId)
+    });
+    const data = await res.json();
+    if (!res.ok || data?.error || data?.result?.revision == null) throw new Error('Dislike rejected');
+  },
+
   async like(trackId, action, token) {
     if (isLocal) {
       const res = await yandexFetch('/api/like', {

@@ -1745,6 +1745,54 @@ function setupMediaSession() {
   }
 }
 
+// Keep ratings scoped to the signed-in account. Do not offer a blind
+// toggle while the initial library request is pending or unavailable.
+function nativeRatings() {
+  const token = state.token;
+  if (state.ratings?.token !== token) {
+    state.ratings = { token, ids: null, pending: false, retryAt: 0, busy: false };
+  }
+  const ratings = state.ratings;
+  if (!ratings.ids && !ratings.pending && Date.now() >= ratings.retryAt) {
+    ratings.pending = true;
+    YandexClient.getDislikedIds(token).then(ids => {
+      if (state.ratings !== ratings || token !== state.token) return;
+      ratings.ids = ids;
+      syncNativeMedia();
+    }).catch(() => {
+      ratings.retryAt = Date.now() + 60000;
+    }).finally(() => { ratings.pending = false; });
+  }
+  return ratings;
+}
+
+async function changeNativeDislike(id, enabled) {
+  const ratings = state.ratings;
+  if (!state.token || !ratings?.ids || ratings.token !== state.token ||
+      ratings.busy || dom.btnLike?.disabled || ratings.ids.has(id) === enabled ||
+      String(state.currentTrack?.id) !== id) return;
+  ratings.busy = true;
+  try {
+    await YandexClient.setDislike(id, enabled, ratings.token);
+    if (state.ratings !== ratings || state.token !== ratings.token) return;
+    if (enabled) {
+      ratings.ids.add(id);
+      if (state.likedTrackIds.delete(id)) {
+        state.tracks = state.tracks.filter(t => String(t.id) !== id);
+        renderTracks();
+        if (String(state.currentTrack?.id) === id) syncPlayerLikeButton(false);
+      }
+    } else {
+      ratings.ids.delete(id);
+    }
+  } catch (e) {
+    showToast('Не удалось изменить дизлайк. Попробуйте ещё раз.');
+  } finally {
+    ratings.busy = false;
+    if (state.ratings === ratings && state.token === ratings.token) syncNativeMedia();
+  }
+}
+
 function syncNativeMedia(title, artist, isPlaying, positionMs, durationMs, coverUrl) {
   if (state.mediaStopped && !state.isPlaying) return;
   if (window.AndroidBridge && typeof window.AndroidBridge.updateMedia === 'function') {
@@ -1775,6 +1823,11 @@ function syncNativeMedia(title, artist, isPlaying, positionMs, durationMs, cover
       if (curTrackId && state.token) {
         const liked = state.likedTrackIds ? state.likedTrackIds.has(curTrackId) : false;
         likeAction = `${liked ? 'unlike' : 'like'}:${curTrackId}`;
+        const ratings = nativeRatings();
+        if (ratings.ids) {
+          const disliked = ratings.ids.has(curTrackId);
+          likeAction += `|${disliked ? 'undislike' : 'dislike'}:${curTrackId}`;
+        }
       }
       if (typeof window.AndroidBridge.updateMediaWithLike === 'function') {
         window.AndroidBridge.updateMediaWithLike(curTitle, curArtist, playing, posMs, durMs, cover, likeAction);
@@ -1789,9 +1842,13 @@ function syncNativeMedia(title, artist, isPlaying, positionMs, durationMs, cover
 
 window.handleMediaAction = function(action) {
   console.log("Native media action:", action);
+  if (typeof action === 'string' && (action.startsWith('dislike:') || action.startsWith('undislike:'))) {
+    return changeNativeDislike(action.slice(action.indexOf(':') + 1), action.startsWith('dislike:'));
+  }
   if (typeof action === 'string' && (action.startsWith('like:') || action.startsWith('unlike:'))) {
     const id = action.slice(action.indexOf(':') + 1);
-    if (state.currentTrack && String(state.currentTrack.id) === id && dom.btnLike) {
+    if (state.currentTrack && String(state.currentTrack.id) === id && dom.btnLike &&
+        !state.ratings?.busy && state.likedTrackIds.has(id) === action.startsWith('unlike:')) {
       dom.btnLike.click();
     }
     return;
@@ -2360,6 +2417,7 @@ if (dom.btnLike) {
     const trackId = String(state.currentTrack.id);
     const isLiked = state.likedTrackIds ? state.likedTrackIds.has(trackId) : false;
     const action = isLiked ? 'unlike' : 'like';
+    if (state.ratings?.busy) return;
     const previousTracks = [...state.tracks];
     dom.btnLike.disabled = true;
     animatePlayerLikeFeedback();
@@ -2393,6 +2451,7 @@ if (dom.btnLike) {
       if (res && res.success === false) {
         throw new Error('Like rejected by API');
       }
+      if (!isLiked) state.ratings?.ids?.delete(trackId);
     } catch (e) {
       console.error('Like failed', e);
       // Revert on failure
@@ -2408,6 +2467,7 @@ if (dom.btnLike) {
       showToast('Не удалось изменить коллекцию. Попробуйте ещё раз.');
     } finally {
       dom.btnLike.disabled = false;
+      syncNativeMedia();
     }
   });
 }
@@ -4971,7 +5031,7 @@ function openActionSheet(track) {
     asLikeText.textContent = isLiked ? 'Удалить из коллекции' : 'Добавить в коллекцию';
 
     asBtnLike.onclick = async () => {
-      if (asBtnLike.disabled) return;
+      if (asBtnLike.disabled || state.ratings?.busy) return;
       asBtnLike.disabled = true;
       closeActionSheet();
       const wasLiked = isLiked;
@@ -4999,6 +5059,8 @@ function openActionSheet(track) {
           // successful forever. Put the UI back.
           applyUI(wasLiked);
           showToast('Не удалось изменить коллекцию', 'bi-exclamation-circle');
+        } else if (!wasLiked) {
+          state.ratings?.ids?.delete(trackId);
         }
       } catch (e) {
         console.error(e);
@@ -5006,6 +5068,7 @@ function openActionSheet(track) {
         showToast('Сетевая ошибка', 'bi-wifi-off');
       } finally {
         asBtnLike.disabled = false;
+        syncNativeMedia();
       }
     };
   }
