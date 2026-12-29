@@ -6,9 +6,10 @@ const p=await browser.newPage({viewport:{width:360,height:720}});
 const errors=[];p.on('pageerror',err=>errors.push(err.message));
 const dialog=fs.readFileSync('android_app/assets/www/index.html','utf8').match(/<dialog id="jam"[^]*?<\/dialog>/)[0];
 await p.setContent('<button class="jam-open">Джем</button>'+dialog);
+await p.addStyleTag({path:'android_app/assets/www/app.css'});
 await p.addStyleTag({path:'android_app/assets/www/jam.css'});
 await p.evaluate(()=>{
-Object.assign(window,{sent:[],playerA:{},playerB:{},state:{token:'fake',queue:[],queueIndex:0,currentTrack:{title:'Тест',artists:'Автор'}},formatArtistName:v=>v,clearNoisyAutoResume(){},playPrev(){sent.push('prev')},handleMediaAction(cmd){sent.push(cmd)},YandexClient:{getHeaders:()=>({}),search:async()=>({tracks:[{id:123,title:'Music',artists:'Artist'}]})},yandexFetch:async()=>({ok:true,json:async()=>({result:[{id:123,title:'Music',artists:'Artist'}]})}),enqueuePlayback:([t])=>state.queue.push(t),LibertyJam:{leave(){},start(code){ymJamEvent(code?'guest':'host',code?'{"now":["Music","Artist"],"playing":true,"queue":[["ABC","DEF"]]}':'YM1-'+'a'.repeat(27))},publish(s){window.data=JSON.parse(s)},send(cmd){sent.push(cmd);return true}}})
+Object.assign(window,{sent:[],playerA:{muted:false},playerB:{muted:false},state:{token:'fake',queue:[],queueIndex:0,currentTrack:{title:'Тест',artists:'Автор'}},formatArtistName:v=>v,clearNoisyAutoResume(){},playPrev(){sent.push('prev')},handleMediaAction(cmd){sent.push(cmd)},YandexClient:{getHeaders:()=>({}),search:async()=>({tracks:[{id:123,title:'Music',artists:'Artist'}]})},yandexFetch:async()=>({ok:true,json:async()=>({result:[{id:123,title:'Music',artists:'Artist'}]})}),enqueuePlayback:([t])=>state.queue.push(t),LibertyJam:{leave(){},start(code){ymJamEvent(code?'guest':'host',code?'{"now":["Music","Artist"],"playing":true,"queue":[["ABC","DEF"]]}':'YM1-'+'a'.repeat(27))},publish(s){window.data=JSON.parse(s)},send(cmd){sent.push(cmd);return true}}})
 });
 await p.addScriptTag({path:'android_app/assets/www/jam.js'});
 await p.click('.jam-open');await p.click('#jam-create');

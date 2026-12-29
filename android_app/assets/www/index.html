@@ -551,8 +551,9 @@
       <header class="queue-panel-header">
         <button id="btn-close-queue" class="icon-btn" aria-label="Вернуться к плееру"><svg class="player-glyph"><use href="player-icons.svg#down"></use></svg></button>
         <h2><svg class="player-glyph" aria-hidden="true"><use href="player-icons.svg#queue"></use></svg><span>Очередь</span></h2>
-        <button type="button" class="jam-open">Джем</button>
-        <span id="queue-count" class="queue-count"></span>
+        <div class="jam-queue-tools"><span id="queue-count" class="queue-count"></span>
+          <button type="button" class="jam-open">Джем</button>
+        </div>
       </header>
       <div class="queue-context-card"><img id="queue-context-cover" src="cover-placeholder.svg" alt=""><div><small>Играет из</small><strong id="queue-context-label">Следующее воспроизведение</strong></div></div>
       <div id="queue-now-playing"></div><h3 class="queue-section-title">Далее</h3><div id="queue-items" class="queue-items"></div>

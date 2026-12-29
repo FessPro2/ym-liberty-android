@@ -1310,21 +1310,24 @@ async function playNext(isUserSkip = true) {
     return;
   }
 
+  const navigationRequest = playbackRequestId;
   if (state.queueIndex + 1 >= state.queue.length) await extendArtistPlayback();
+  if (navigationRequest !== playbackRequestId) return;
   if (state.queueMode === 'vibe' && isUserSkip) {
     sendFeedback('skip', state.queue[state.queueIndex]?.id, Math.floor(activePlayer.currentTime || 0));
   }
   
   if (state.queueMode === 'vibe') {
-    state.queueIndex++;
-    if (state.queueIndex >= state.queue.length) {
+    if (state.queueIndex + 1 >= state.queue.length) {
       await fetchMoreVibeTracks();
-      if (state.queueIndex >= state.queue.length) {
+      if (navigationRequest !== playbackRequestId) return;
+      if (state.queueIndex + 1 >= state.queue.length) {
         // Fallback: fetch a fresh batch directly so continuous playback never
         // falls back to track 0. Must be deduped too — this is exactly the
         // moment a naive concat() would loop the queue.
         try {
           const freshData = await YandexClient.getVibe(state.token, null, state.currentStation || 'user:onyourwave');
+          if (navigationRequest !== playbackRequestId) return;
           const existingIds = new Set(state.queue.map(t => String(t.id)));
           const extra = dedupeVibeBatch(freshData && freshData.tracks, existingIds);
           if (extra.length > 0) {
@@ -1334,7 +1337,8 @@ async function playNext(isUserSkip = true) {
         } catch(e) {}
       }
     }
-    if (state.queueIndex < state.queue.length) {
+    if (navigationRequest === playbackRequestId && state.queueIndex + 1 < state.queue.length) {
+      state.queueIndex++;
       playQueueTrack(state.queue[state.queueIndex]);
     }
   } else {

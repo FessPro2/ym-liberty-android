@@ -3,7 +3,7 @@
   const bridge = window.LibertyJam;
   const $ = id => document.getElementById('jam-' + id);
   const panel = document.getElementById('jam');
-  let mode = '', epoch = 0, searchId = 0, lastQueue = '', snapshot = {};
+  let mode = '', epoch = 0, searchId = 0, lastQueue = '', priorMute = [false,false];
   let work = Promise.resolve(), waiting = 0, ticker, receipts = [], request = '';
   const say = msg => { $('note').textContent = msg; };
   const clean = value => String(value || '').slice(0,100);
@@ -37,7 +37,6 @@
   }
 
   function display(data) {
-    snapshot=data;
     $('track').textContent=clean(data.now?.[0]) || 'Выберите трек';
     $('artist').textContent=clean(data.now?.[1]);
     $('toggle').textContent=data.playing?'Пауза':'Играть';
@@ -82,9 +81,9 @@
     ++epoch; ++searchId;
     if (mode==='guest') {
       window.handleMediaAction('pause');
-      playerA.muted=playerB.muted=false;
+      [playerA.muted,playerB.muted]=priorMute;
     }
-    mode=''; request=''; receipts=[]; lastQueue=''; snapshot={};
+    mode=''; request=''; receipts=[]; lastQueue='';
     clearInterval(ticker);
     bridge?.leave();
     $('invite').querySelector('input').value='';
@@ -176,7 +175,9 @@
       if (mode==='joining') {
         // Silence the guest's own player, including a pending playback attempt.
         window.handleMediaAction('pause');
+        priorMute=[playerA.muted,playerB.muted];
         playerA.muted=playerB.muted=true;
+        $('join').reset();
         mode='guest';
         $('status').textContent='Вы гость · звук у ведущего';
         layout();

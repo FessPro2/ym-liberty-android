@@ -34,3 +34,13 @@ button.jam-open.live::before { content:"● "; color:#166b43; }
 #jam-results {max-height:34vh; overflow:auto;}
 #jam-results:empty {display:none;}
 #jam-list {margin-top:10px;}
+
+.jam-queue-tools { display:flex; gap:10px; align-items:center; }
+@media (max-width:400px) {
+  .jam-queue-tools #queue-count { display:none; }
+  #jam .jam-row.song button { padding:9px 10px; }
+}
+#jam:not([open]) { display:none!important; }
+#jam #jam-invite input { font:13px monospace; }
+#jam .jam-row.song strong, #jam .jam-row.song span { text-align:left; }
+#jam { touch-action:pan-y; }
