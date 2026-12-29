@@ -1,0 +1,212 @@
+package com.ymliberty.app;
+
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+
+/** One authenticated request and one snapshot per connection. No account data. */
+public final class JamRoom implements Closeable {
+    static final int PORT = 49187;
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private final InetAddress local, host;
+    private final SecretKeySpec key;
+    private final Listener listener;
+    private final ArrayBlockingQueue<String> commands = new ArrayBlockingQueue<>(8);
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService readers = new ThreadPoolExecutor(0, 6, 8, TimeUnit.SECONDS,
+        new SynchronousQueue<Runnable>());
+    private final Map<String,Long> guests = new HashMap<>();
+    private volatile boolean closed;
+    private volatile ServerSocket server;
+    private volatile Socket client;
+    private volatile String snapshot = "{}";
+    private final int prefix;
+
+    interface Listener { void event(String type, String value); }
+
+    static byte[] random(int size) {
+        byte[] bytes = new byte[size];
+        RANDOM.nextBytes(bytes);
+        return bytes;
+    }
+
+    static boolean sameLan(InetAddress a, InetAddress b, int prefix) {
+        byte[] x = a.getAddress(), y = b.getAddress();
+        if (x.length != 4 || y.length != 4 || prefix < 8 || prefix > 32) return false;
+        for (int i=0; i<prefix; i++) {
+            if (((x[i/8] ^ y[i/8]) & (128 >> (i%8))) != 0) return false;
+        }
+        return true;
+    }
+
+    JamRoom(InetAddress address, int mask, String invite, Listener events) throws IOException {
+        local = address;
+        prefix = mask;
+        listener = events;
+        if (invite == null) {
+            host = local;
+            key = new SecretKeySpec(random(16), "AES");
+        } else {
+            if (!invite.startsWith("YM1-") || invite.length()!=31) throw new IOException("code");
+            byte[] data = Base64.getUrlDecoder().decode(invite.substring(4));
+            if (data.length!=20) throw new IOException("length");
+            host = InetAddress.getByAddress(Arrays.copyOf(data,4));
+            if (!sameLan(host,local,prefix) || host.isMulticastAddress() || host.isAnyLocalAddress())
+                throw new IOException("network");
+            key = new SecretKeySpec(data,4,16,"AES");
+        }
+    }
+
+    String invitation() {
+        byte[] data = Arrays.copyOf(host.getAddress(),20);
+        System.arraycopy(key.getEncoded(),0,data,4,16);
+        return "YM1-" + Base64.getUrlEncoder().withoutPadding().encodeToString(data);
+    }
+
+    private Cipher cipher(int mode, byte[] iv, byte[] challenge, int direction) throws Exception {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(mode,key,new GCMParameterSpec(128,iv));
+        c.updateAAD(challenge);
+        c.updateAAD(new byte[]{1,(byte)direction});
+        return c;
+    }
+
+    private void write(DataOutputStream out, byte[] challenge, int direction, String message) throws Exception {
+        byte[] iv=random(12);
+        byte[] data=cipher(Cipher.ENCRYPT_MODE,iv,challenge,direction)
+            .doFinal(message.getBytes(StandardCharsets.UTF_8));
+        out.write(iv);
+        out.writeInt(data.length);
+        out.write(data);
+        out.flush();
+    }
+
+    private String read(DataInputStream in, byte[] challenge, int direction, int limit) throws Exception {
+        byte[] iv=new byte[12];
+        in.readFully(iv);
+        int n=in.readInt();
+        if (n<16 || n>limit) throw new IOException("size");
+        byte[] data=new byte[n];
+        in.readFully(data);
+        return new String(cipher(Cipher.DECRYPT_MODE,iv,challenge,direction).doFinal(data),StandardCharsets.UTF_8);
+    }
+
+    void publish(String json) {
+        if (json!=null && json.length()<=16000) snapshot=json;
+    }
+
+    boolean send(String command) {
+        return !closed && command!=null && command.length()<100 && commands.offer(command);
+    }
+
+    private synchronized boolean admit(Socket socket, String command) {
+        if (closed) return false;
+        String address=socket.getInetAddress().getHostAddress();
+        long now=System.nanoTime()/1000000L;
+        guests.values().removeIf(t -> now-t>6500);
+        Long previous=guests.get(address);
+        if (previous==null && guests.size()>=12) return false;
+        if (previous!=null && now-previous<160) return false;
+        guests.put(address,now);
+        if (!command.isEmpty()) listener.event("command",command);
+        listener.event("count",String.valueOf(guests.size()));
+        return true;
+    }
+
+    private void serve(Socket channel) {
+        try (Socket socket=channel) {
+            socket.setSoTimeout(2500);
+            DataInputStream in=new DataInputStream(socket.getInputStream());
+            DataOutputStream out=new DataOutputStream(socket.getOutputStream());
+            byte[] challenge=random(16);
+            out.write(challenge);
+            out.flush();
+            String cmd=read(in,challenge,0,180);
+            if (admit(socket,cmd)) write(out,challenge,1,snapshot);
+        } catch (Exception ignored) { /* Drop unauthenticated or disconnected peers. */ }
+    }
+
+    void startHost() {
+        worker.execute(() -> {
+            try (ServerSocket socket=new ServerSocket()) {
+                server=socket;
+                if (closed) return;
+                socket.setReuseAddress(true);
+                socket.bind(new InetSocketAddress(local,PORT),12);
+                socket.setSoTimeout(2000);
+                listener.event("host",invitation());
+                while (!closed) {
+                    try {
+                        Socket peer=socket.accept();
+                        if (!sameLan(local,peer.getInetAddress(),prefix)) {peer.close();continue;}
+                        try { readers.execute(() -> serve(peer)); }
+                        catch (RejectedExecutionException full) {peer.close();}
+                    } catch (SocketTimeoutException tick) {
+                        synchronized (this) {
+                            long now=System.nanoTime()/1000000L;
+                            if (guests.values().removeIf(t -> now-t>6500))
+                                listener.event("count",String.valueOf(guests.size()));
+                        }
+                    }
+                }
+            } catch (IOException failure) { if (!closed) listener.event("error","host"); }
+        });
+    }
+
+    String exchange(String command) throws Exception {
+        try (Socket socket=new Socket()) {
+            client=socket;
+            if (closed) throw new IOException("closed");
+            socket.bind(new InetSocketAddress(local,0));
+            socket.connect(new InetSocketAddress(host,PORT),2000);
+            socket.setSoTimeout(2800);
+            DataInputStream in=new DataInputStream(socket.getInputStream());
+            byte[] challenge=new byte[16];
+            in.readFully(challenge);
+            write(new DataOutputStream(socket.getOutputStream()),challenge,0,command);
+            return read(in,challenge,1,64000);
+        } finally { client=null; }
+    }
+
+    void startGuest() {
+        worker.execute(() -> {
+            int failures=0;
+            String cmd="";
+            while (!closed) {
+                try {
+                    String result=exchange(cmd);
+                    if (closed) return;
+                    listener.event("guest",result);
+                    failures=0;
+                    Thread.sleep(210);
+                    cmd=commands.poll(1100,TimeUnit.MILLISECONDS);
+                    if (cmd==null) cmd="";
+                } catch (InterruptedException stopped) {return;}
+                catch (Exception failure) {
+                    if (closed) return;
+                    // Never replay an unacknowledged add or skip.
+                    if (!cmd.isEmpty()) listener.event("uncertain","");
+                    cmd="";
+                    if (++failures>=3) {listener.event("error","guest");return;}
+                    try {Thread.sleep(750);} catch (InterruptedException stopped) {return;}
+                }
+            }
+        });
+    }
+
+    @Override public void close() {
+        closed=true;
+        try {if (server!=null) server.close();} catch (IOException ignored) {}
+        Socket socket=client;
+        try {if (socket!=null) socket.close();} catch (IOException ignored) {}
+        readers.shutdownNow();
+        worker.shutdownNow();
+        commands.clear();
+    }
+}

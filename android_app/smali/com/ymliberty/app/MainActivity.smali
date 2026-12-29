@@ -395,6 +395,7 @@
 
     sget-object v0, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
     invoke-static {p0, v0}, Lcom/ymliberty/app/FckNative;->install(Landroid/content/Context;Landroid/webkit/WebView;)V
+    invoke-static {v0}, Lcom/ymliberty/app/JamBridge;->install(Landroid/webkit/WebView;)V
     const-string v1, "file:///android_asset/www/index.html"
     invoke-virtual {v0, v1}, Landroid/webkit/WebView;->loadUrl(Ljava/lang/String;)V
     return-object v0
@@ -424,6 +425,7 @@
     sput-object v1, Lcom/ymliberty/app/MainActivity;->player:Landroid/webkit/WebView;
     sput-object v1, Lcom/ymliberty/app/MainActivity;->pending:Ljava/lang/String;
     sput-boolean v1, Lcom/ymliberty/app/MainActivity;->ready:Z
+    invoke-static {}, Lcom/ymliberty/app/JamBridge;->release()V
     invoke-virtual {v0}, Landroid/webkit/WebView;->destroy()V
     :done
     return-void
