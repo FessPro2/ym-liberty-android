@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   apk:
     runs-on: ubuntu-24.04
@@ -58,14 +59,28 @@ jobs:
           fi
           "$BT/apksigner" sign --ks "$ks" --ks-key-alias "$ALIAS" --ks-pass env:PASS --key-pass env:PASS --out YM-Liberty-Auto.apk "$RUNNER_TEMP/aligned.apk"
           "$BT/apksigner" verify --verbose --print-certs YM-Liberty-Auto.apk
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52614031631
+          name: YM-Liberty-Auto-6
+          path: old-build
       - name: Boot Android and check cold start
         timeout-minutes: 10
         run: |
           set -euo pipefail
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           image="system-images;android-34;google_apis;x86_64"
-          "$sdk/sdkmanager" "emulator" "$image" >/dev/null
+          "$sdk/sdkmanager" "platform-tools" "emulator" "$image" >/dev/null
           echo no | "$sdk/avdmanager" create avd -f -n smoke -k "$image" -d pixel_5
+          avd=$(find "$HOME" -name smoke.ini -print -quit 2>/dev/null || true)
+          if [[ -n "$avd" ]]; then export ANDROID_AVD_HOME="$(dirname "$avd")"; fi
+          emulator -list-avds
+          adb start-server
           sudo chown "$USER" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 > /tmp/emu.log 2>&1 &
           emupid=$!
@@ -76,6 +91,15 @@ jobs:
             sleep 2
           done
           adb shell input keyevent 82
+          if [[ -f old-build/YM-Liberty-Auto.apk ]]; then
+            adb install -g old-build/YM-Liberty-Auto.apk
+            adb logcat -c
+            adb shell am start -W -n com.ymliberty.app/.MainActivity || true
+            sleep 7
+            adb logcat -d -b crash | tail -60
+            adb shell pidof com.ymliberty.app || true
+            adb uninstall com.ymliberty.app
+          fi
           adb install -g YM-Liberty-Auto.apk
           adb logcat -c
           adb shell am start -W -n com.ymliberty.app/.MainActivity
