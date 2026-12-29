@@ -137,7 +137,6 @@ const dom = {
   miniProgress: document.getElementById('mini-progress'),
   
   toggleDynamicBg: document.getElementById('toggle-dynamic-bg'),
-  colorBtns: document.querySelectorAll('.color-btn'),
   
   // Auth
   authModal: document.getElementById('auth-modal'),
@@ -4300,33 +4299,6 @@ dom.toggleDynamicBg.checked = localStorage.getItem('ym_dynamic_bg') !== 'false';
 dom.toggleDynamicBg.addEventListener('change', () => {
   localStorage.setItem('ym_dynamic_bg', String(dom.toggleDynamicBg.checked));
   syncDynamicBackground();
-});
-
-// Color Picker Logic
-const ACCENT_COLOR_KEY = 'ym_accent_color';
-function applyAccentColor(color) {
-  if (!color) return;
-  document.documentElement.style.setProperty('--accent-color', color);
-}
-// Restore the previously chosen accent instead of losing it on every reload.
-(function initAccentColor() {
-  const saved = localStorage.getItem(ACCENT_COLOR_KEY);
-  if (saved) applyAccentColor(saved);
-})();
-
-dom.colorBtns.forEach(btn => {
-  const color = btn.getAttribute('data-color');
-  if (color && color === localStorage.getItem(ACCENT_COLOR_KEY)) {
-    dom.colorBtns.forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-  }
-  btn.addEventListener('click', () => {
-    dom.colorBtns.forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    const picked = btn.getAttribute('data-color');
-    applyAccentColor(picked);
-    try { localStorage.setItem(ACCENT_COLOR_KEY, picked); } catch (e) {}
-  });
 });
 
 // --- Init ---

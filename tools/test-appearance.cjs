@@ -1,0 +1,62 @@
+const {chromium}=require('playwright-core');
+const fs=require('node:fs'), assert=require('node:assert/strict');
+const root='android_app/assets/www/';
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome'});
+ try {
+  const page=await browser.newPage({viewport:{width:360,height:720}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  // Real layout and styles, without loading the audio backend or external assets.
+  await page.route('**/*',route=>{
+    const file=new URL(route.request().url()).pathname.slice(1);
+    if (!['appearance.js','index.html','app.css','jam.css','appearance.css'].includes(file)) return route.abort();
+    return route.fulfill({path:root+file});
+  });
+  const url='https://liberty.test/index.html';
+  await page.goto(url);
+  const show=()=>page.evaluate(()=>{
+    document.querySelectorAll('.view').forEach(el=>el.classList.toggle('active',el.id==='view-settings'));
+    document.querySelector('#full-player').style.display='none';
+    document.querySelectorAll('.modal-overlay,.sheet-layer').forEach(el=>el.style.display='none');
+  });
+  await show();
+  await page.addStyleTag({content:'* {transition:none!important;animation:none!important}'});
+  const get=()=>page.evaluate(()=>{
+    const css=q=>getComputedStyle(document.querySelector(q));
+    return {theme:document.documentElement.dataset.theme,
+      home:css('#view-vibe').backgroundImage,library:css('#view-library').backgroundImage,
+      search:css('#view-search').backgroundImage,settings:css('#view-settings .settings-section').backgroundColor,
+      play:css('#btn-full-play').backgroundColor,mini:css('#mini-player').backgroundImage,
+      nav:css('.nav-btn.active').color,jam:css('#jam').backgroundColor,queue:css('#queue-panel').backgroundImage,
+      eq:css('.eq-slider-fill').backgroundImage,sw:css('#toggle-dynamic-bg + .slider').backgroundColor};
+  });
+  const themes=page.locator('#theme-choices button'),colors=page.locator('#accent-choices button');
+  assert.equal(await themes.count(),12);assert.equal(await colors.count(),12);
+  const baseline=await get();
+  for(let i=1;i<12;i++){
+    await themes.nth(i).click({timeout:4000});
+    const after=await get();
+    for(const k of ['home','library','search','settings','mini','jam','queue'])
+      assert.notEqual(after[k],baseline[k],k+' / '+after.theme);
+  }
+  await colors.nth(5).click();
+  const after=await get();
+  for(const k of ['play','mini','nav','eq','sw']) assert.notEqual(after[k],baseline[k],k);
+  assert.equal(after.play,'rgb(29, 185, 84)');
+  await page.reload();await show();
+  assert.equal((await get()).theme,'steel');assert.equal((await get()).play,after.play);
+  for (const [width,height] of [[320,680],[390,844],[800,390],[1280,720]]) {
+    await page.setViewportSize({width,height});
+    assert.ok(await page.evaluate(()=>['theme-choices','accent-choices'].every(id=>{
+      const el=document.getElementById(id);
+      return el.clientWidth>0 && el.scrollWidth<=el.clientWidth+1 &&
+        [...el.children].every(b=>b.scrollWidth<=b.clientWidth+1);
+    })), 'overflow '+width);
+  }
+  await page.locator('#theme-reset').click();
+  assert.equal((await get()).theme,'graphite');
+  assert.deepEqual(errors,[]);
+  console.log('12 themes and 12 accents checked, with persistence and layout tests');
+ }finally{await browser.close();}
+})().catch(err=>{console.error(err);process.exitCode=1;});

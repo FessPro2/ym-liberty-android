@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="jam.css">
+  <link rel="stylesheet" href="appearance.css">
+  <script src="appearance.js"></script>
 </head>
 <body>
 
@@ -196,14 +198,11 @@
               <span class="slider round"></span>
             </label>
           </div>
-          <div class="setting-item">
-            <span>Цвет акцента</span>
-            <div class="color-picker">
-              <button class="color-btn active" style="background: #ffffff;" data-color="#ffffff"></button>
-              <button class="color-btn" style="background: #aeb8ff;" data-color="#aeb8ff"></button>
-              <button class="color-btn" style="background: #1db954;" data-color="#1db954"></button>
-              <button class="color-btn" style="background: #ff2d55;" data-color="#ff2d55"></button>
-            </div>
+          <div class="appearance-editor">
+            <div class="palette-label">Тема приложения <button id="theme-reset" type="button">Сбросить</button></div>
+            <div id="theme-choices" role="group" aria-label="Тема приложения"></div>
+            <div class="palette-label">Цвет акцента <span id="accent-name"></span></div>
+            <div id="accent-choices" role="group" aria-label="Цвет акцента"></div>
           </div>
         </div>
 
