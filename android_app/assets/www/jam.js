@@ -24,7 +24,7 @@
     if (add) {
       const button=document.createElement('button');
       button.type='button';
-      button.textContent='+ В очередь';
+      button.textContent='+ Далее';
       button.onclick=() => {
         if (add()) {
           button.disabled=true;
@@ -105,20 +105,26 @@
 
   // The host resolves only numeric catalog IDs using its own account.
   // Guest-supplied URLs, local paths and raw player commands are never forwarded.
-  async function add(id, tag, session) {
+  async function resolveTrack(id) {
+    const response=await yandexFetch('https://api.music.yandex.net/tracks',{
+      method:'POST', headers:{...YandexClient.getHeaders(state.token),
+        'Content-Type':'application/x-www-form-urlencoded'},body:'track-ids='+id
+    });
+    const data=await response.json();
+    const t=data?.result?.[0];
+    if (!response.ok || String(t?.id)!==id || !t.title || t.available===false) throw Error();
+    return {...t, artists:formatArtistName(t.artists),track:t,
+      coverUri:t.coverUri||t.albums?.[0]?.coverUri||''};
+  }
+
+  async function add(id, tag, session, localTrack) {
     let ok=false;
     try {
-      const response=await yandexFetch('https://api.music.yandex.net/tracks',{
-        method:'POST', headers:{...YandexClient.getHeaders(state.token),
-          'Content-Type':'application/x-www-form-urlencoded'},body:'track-ids='+id
-      });
-      const data=await response.json();
-      const t=data?.result?.[0];
-      if (!response.ok || String(t?.id)!==id || !t.title || t.available===false) throw Error();
+      const track=localTrack || await resolveTrack(id);
       if (mode!=='host'||session!==epoch) return;
-      enqueuePlayback([{...t, artists:formatArtistName(t.artists),track:t,
-        coverUri:t.coverUri||t.albums?.[0]?.coverUri||''}],'end');
-      say('В очереди · '+clean(t.title));
+      if (track.available===false || track.track?.available===false) throw Error();
+      enqueuePlayback([track],'next');
+      say('Добавлено · '+clean(track.title));
       ok=true;
     } catch (_) {
       if (session===epoch) say('Трек недоступен у ведущего');
@@ -131,14 +137,14 @@
     }
   }
 
-  function apply(command) {
+  function apply(command, localTrack) {
     if (mode!=='host') return;
     const match=/^add:([1-9][0-9]{0,15}):([a-z0-9]{6,24})$/.exec(command);
     if (match) {
       if (waiting>=8) {say('Слишком много запросов. Повторите позже');return;}
       const session=epoch;
       waiting++;
-      work=work.then(()=>session===epoch?add(match[1],match[2],session):null)
+      work=work.then(()=>session===epoch?add(match[1],match[2],session,localTrack):null)
         .catch(()=>{}).finally(()=>{waiting--;});
     } else if (['prev','next','pause','play'].includes(command)) {
       if (command==='prev') {clearNoisyAutoResume();playPrev(true);}
@@ -147,8 +153,8 @@
     }
   }
 
-  function send(command) {
-    if (mode==='host') {apply(command);return true;}
+  function send(command, localTrack) {
+    if (mode==='host') {apply(command,localTrack);return true;}
     if (mode==='guest' && bridge.send(command)) return true;
     say('Не удалось отправить команду');
     return false;
@@ -227,7 +233,7 @@
     if (!panel.open) panel.showModal();
     if (!valid(trackId(track))) {say('Выберите трек из каталога Яндекс Музыки');return false;}
     const tag=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-    if (!send('add:'+trackId(track)+':'+tag)) return false;
+    if (!send('add:'+trackId(track)+':'+tag,track)) return false;
     request=tag;
     say('Добавляем…');
     setTimeout(()=>{if(request===tag){request='';say('Проверьте очередь у ведущего');}},15000);
