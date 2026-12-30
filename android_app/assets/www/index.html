@@ -693,12 +693,11 @@
       <p id="jam-status" role="status">Подключитесь к одной сети Wi-Fi. Звук будет только у ведущего.</p>
       <div id="jam-start">
         <button class="accent" id="jam-create">Начать джем</button>
-        <form id="jam-join"><input aria-label="Код приглашения" placeholder="Код приглашения YM1-…" maxlength="48" autocomplete="off" autocapitalize="off" spellcheck="false" required><button>Войти</button></form>
+        <small>Любой в этой сети сможет войти и управлять музыкой. Запускайте джем только в доверенной сети.</small>
+        <div class="jam-row"><span id="jam-searching" role="status"></span><button id="jam-refresh">Обновить</button></div>
+        <div id="jam-rooms"></div>
       </div>
-      <div id="jam-invite" hidden>
-        <small>Передайте код только своим гостям. Он даёт управление плеером.</small>
-        <div class="jam-row"><input readonly aria-label="Код вашего джема"><button id="jam-copy">Копировать</button></div>
-      </div>
+      <div id="jam-invite" hidden></div>
       <div id="jam-live" hidden>
         <section id="jam-playing">
           <small>Сейчас играет</small>

@@ -67,6 +67,58 @@
   }
   window.publishLibertyJam=publish;
 
+  const nearby=new Map();
+  let cleanup;
+  function stopScan() {
+    clearInterval(cleanup);
+    nearby.clear();
+    $('rooms').textContent='';
+    if (!mode) bridge?.leave();
+  }
+  function scan() {
+    if (mode || !panel.open) return;
+    stopScan();
+    $('searching').textContent='Ищем джемы в вашей сети…';
+    if (!bridge?.discover) {
+      $('searching').textContent='Обновите приложение на обоих устройствах';
+      return;
+    }
+    bridge.discover();
+    cleanup=setInterval(()=>{
+      for (const [ip,item] of nearby) {
+        if (Date.now()-item.seen>6500) {
+          item.row.remove();
+          nearby.delete(ip);
+        }
+      }
+      if (!nearby.size) $('searching').textContent='Пока нет джемов. Проверьте общую сеть Wi-Fi и запустите джем у ведущего.';
+    },4000);
+  }
+  function found(value) {
+    const [invite,ip,...model]=value.split(' ');
+    if (!ip || !/^YM1-[\w-]{27}$/.test(invite)) return;
+    let item=nearby.get(ip);
+    if (!item) {
+      if (nearby.size>=32) return;
+      const row=document.createElement('div'), label=document.createElement('span');
+      const button=document.createElement('button');
+      row.className='jam-row';
+      label.style.overflowWrap='anywhere';
+      button.textContent='Войти';
+      button.onclick=()=>begin(item.invite);
+      row.append(label,button);
+      $('rooms').appendChild(row);
+      item={row,label};
+      nearby.set(ip,item);
+    }
+    item.seen=Date.now();
+    item.invite=invite;
+    item.label.textContent=clean(model.join(' '))+' · '+ip;
+    $('searching').textContent='Доступные джемы';
+  }
+  panel.addEventListener('close',()=>{if (!mode && !panel.open) stopScan();});
+  $('refresh').onclick=scan;
+
   function layout() {
     const live=mode==='host'||mode==='guest';
     $('start').hidden=!!mode;
@@ -77,7 +129,8 @@
     document.querySelectorAll('.jam-open').forEach(b=>b.classList.toggle('live',live));
   }
 
-  function leave(msg) {
+  function leave(msg, restart=true) {
+    stopScan();
     ++epoch; ++searchId;
     if (mode==='guest') {
       window.handleMediaAction('pause');
@@ -86,17 +139,18 @@
     mode=''; request=''; receipts=[]; lastQueue='';
     clearInterval(ticker);
     bridge?.leave();
-    $('invite').querySelector('input').value='';
-    $('join').reset(); $('find').reset();
+    $('invite').textContent='';
+    $('find').reset();
     $('results').textContent=''; $('list').textContent='';
     $('status').textContent=msg || 'Подключитесь к одной сети Wi-Fi. Звук будет только у ведущего.';
     say('');layout();
+    if (restart) scan();
   }
 
   function begin(code) {
-    leave();
     if (!bridge) { $('status').textContent='Обновите приложение на обоих устройствах';return; }
     if (!state.token) { $('status').textContent='Сначала войдите в Яндекс Музыку';return; }
+    leave('',false);
     mode=code?'joining':'creating';
     $('status').textContent=code?'Подключение к ведущему…':'Создание джема…';
     layout();
@@ -161,29 +215,36 @@
   }
 
   window.ymJamEvent=(type,value)=>{
-    if (!mode) return;
+    if (!mode) {
+      if (!panel.open) return;
+      if (type==='found') found(value);
+      if (type==='scanError') {
+        stopScan();
+        $('searching').textContent='Проверьте подключение к Wi-Fi и нажмите «Обновить».';
+      }
+      return;
+    }
     if (type==='error') {
       leave(({wifi:'Подключитесь к Wi-Fi или включите точку доступа.',
-        network:'Проверьте код и общую сеть Wi-Fi.',
+        network:'Проверьте подключение к общей сети Wi-Fi.',
         host:'Не удалось запустить джем. Проверьте сеть.',
-        guest:'Ведущий недоступен. Проверьте код и Wi-Fi. Возможно, джем завершён.'})[value]);
+        guest:'Ведущий недоступен. Проверьте Wi-Fi. Возможно, джем завершён.'})[value]);
       return;
     }
     if (type==='host' && mode==='creating') {
       mode='host';
       $('status').textContent='Вы ведущий · ждём гостей';
-      $('invite').querySelector('input').value=value;
+      $('invite').textContent=value;
       layout();publish();
       ticker=setInterval(publish,1500);
     } else if (type==='count' && mode==='host') {
-      $('status').textContent='Вы ведущий · гостей: '+Number(value);
+      $('status').textContent=value?'Гости · '+value:'Вы ведущий · ждём гостей';
     } else if (type==='guest' && (mode==='joining'||mode==='guest')) {
       if (mode==='joining') {
         // Silence the guest's own player, including a pending playback attempt.
         window.handleMediaAction('pause');
         priorMute=[playerA.muted,playerB.muted];
         playerA.muted=playerB.muted=true;
-        $('join').reset();
         mode='guest';
         $('status').textContent='Вы гость · звук у ведущего';
         layout();
@@ -195,22 +256,12 @@
 
   document.querySelectorAll('.jam-open').forEach(button=>button.onclick=()=>{
     if (!panel.open) panel.showModal();
+    scan();
     if (mode==='host') publish();
   });
   $('hide').onclick=()=>panel.close();
   $('create').onclick=()=>begin('');
   $('leave').onclick=()=>leave();
-  $('join').onsubmit=e=>{
-    e.preventDefault();
-    const code=e.target.querySelector('input').value.trim();
-    if (!/^YM1-[\w-]{27}$/.test(code)) { $('status').textContent='Вставьте код целиком, начиная с YM1-';return; }
-    begin(code);
-  };
-  $('copy').onclick=()=>{
-    const input=$('invite').querySelector('input');
-    input.focus();input.select();input.setSelectionRange(0,input.value.length);
-    say(document.execCommand('copy')?'Код скопирован':'Скопируйте выделенный код');
-  };
   panel.querySelectorAll('[data-command]').forEach(button=>button.onclick=()=>send(button.dataset.command));
   $('find').onsubmit=async e=>{
     e.preventDefault();
@@ -240,6 +291,6 @@
     return true;
   };
   window.isLibertyJamGuest=()=>mode==='guest';
-  window.addEventListener('pagehide',()=>leave());
+  window.addEventListener('pagehide',()=>leave('',false));
   layout();
 })();

@@ -16,6 +16,15 @@ public final class JamRoomTest {
             host.startHost();
             String code=invites.poll(4,TimeUnit.SECONDS);
             if (code==null) throw new AssertionError("start");
+            BlockingQueue<String> found=new LinkedBlockingQueue<>();
+            InetAddress guestIp=InetAddress.getByName("127.0.0.2");
+            try (JamRoom.Discovery advertiser=new JamRoom.Discovery(local,8,null,code+" Test Phone",(t,v)->{});
+                 JamRoom.Discovery scanner=new JamRoom.Discovery(guestIp,8,InetAddress.getByName("127.255.255.255"),null,(t,v)->found.offer(v))) {
+                advertiser.start();
+                scanner.start();
+                if (!(code+" 127.0.0.1 Test Phone").equals(found.poll(5,TimeUnit.SECONDS)))
+                    throw new AssertionError("discovery");
+            }
             try (JamRoom other=new JamRoom(local,8,null,(t,v)->{})) {
                 boolean rejected=false;
                 try {other.exchange("pause");} catch(Exception expected){rejected=true;}

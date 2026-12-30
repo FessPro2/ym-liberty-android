@@ -30,6 +30,77 @@ public final class JamRoom implements Closeable {
 
     interface Listener { void event(String type, String value); }
 
+    /** Broadcast only a lookup. Replies go directly to the requesting LAN peer. */
+    static final class Discovery implements Closeable {
+        private final InetAddress local, broadcast;
+        private final int prefix;
+        private final String answer;
+        private final Listener events;
+        private volatile DatagramSocket socket;
+        private volatile boolean closed;
+
+        Discovery(InetAddress local, int prefix, InetAddress broadcast, String answer, Listener events) {
+            this.local=local;
+            this.prefix=prefix;
+            this.broadcast=broadcast;
+            this.answer=answer;
+            this.events=events;
+        }
+
+        void start() { new Thread(this::run,"Liberty LAN").start(); }
+
+        private void run() {
+            boolean hosting=answer!=null;
+            String query="YM-JAM/1 "+Base64.getUrlEncoder().withoutPadding().encodeToString(random(12));
+            try (DatagramSocket udp=new DatagramSocket(null)) {
+                socket=udp;
+                if (closed) return;
+                udp.setBroadcast(true);
+                udp.bind(hosting ? new InetSocketAddress(PORT) : new InetSocketAddress(local,0));
+                udp.setSoTimeout(500);
+                long next=0;
+                byte[] buffer=new byte[256];
+                while (!closed) {
+                    if (!hosting && System.nanoTime()/1000000L>=next) {
+                        send(udp,query,broadcast,PORT);
+                        next=System.nanoTime()/1000000L+2000;
+                    }
+                    DatagramPacket packet=new DatagramPacket(buffer,buffer.length);
+                    try { udp.receive(packet); } catch (SocketTimeoutException tick) { continue; }
+                    InetAddress peer=packet.getAddress();
+                    if (peer.equals(local) || !sameLan(local,peer,prefix) || peer.isMulticastAddress()
+                        || peer.isAnyLocalAddress() || packet.getLength()>=buffer.length) continue;
+                    String data=new String(buffer,0,packet.getLength(),StandardCharsets.UTF_8);
+                    if (hosting) {
+                        if (packet.getPort()>=1024 && data.matches("YM-JAM/1 [a-zA-Z0-9_-]{16}")) {
+                            try { send(udp,data+" "+answer,peer,packet.getPort()); }
+                            catch (IOException gone) { /* Another guest can still connect. */ }
+                        }
+                    } else if (packet.getPort()==PORT && data.startsWith(query+" ")) {
+                        String[] parts=data.substring(query.length()+1).split(" ",2);
+                        if (parts.length!=2 || !parts[0].matches("YM1-[a-zA-Z0-9_-]{27}")) continue;
+                        byte[] raw=Base64.getUrlDecoder().decode(parts[0].substring(4));
+                        if (Arrays.equals(peer.getAddress(),Arrays.copyOf(raw,4)))
+                            events.event("found",parts[0]+" "+peer.getHostAddress()+" "+parts[1]);
+                    }
+                }
+            } catch (IOException | SecurityException failure) {
+                if (!closed) events.event(hosting?"error":"scanError","network");
+            }
+        }
+
+        private void send(DatagramSocket udp,String message,InetAddress dest,int port) throws IOException {
+            byte[] data=message.getBytes(StandardCharsets.UTF_8);
+            udp.send(new DatagramPacket(data,data.length,dest,port));
+        }
+
+        public void close() {
+            closed=true;
+            DatagramSocket udp=socket;
+            if (udp!=null) udp.close();
+        }
+    }
+
     static byte[] random(int size) {
         byte[] bytes = new byte[size];
         RANDOM.nextBytes(bytes);
@@ -115,7 +186,7 @@ public final class JamRoom implements Closeable {
         if (previous!=null && now-previous<160) return false;
         guests.put(address,now);
         if (!command.isEmpty()) listener.event("command",command);
-        listener.event("count",String.valueOf(guests.size()));
+        listener.event("count",String.join(", ",guests.keySet()));
         return true;
     }
 
@@ -151,7 +222,7 @@ public final class JamRoom implements Closeable {
                         synchronized (this) {
                             long now=System.nanoTime()/1000000L;
                             if (guests.values().removeIf(t -> now-t>6500))
-                                listener.event("count",String.valueOf(guests.size()));
+                                listener.event("count",String.join(", ",guests.keySet()));
                         }
                     }
                 }

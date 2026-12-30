@@ -11,7 +11,7 @@ await p.addStyleTag({path:'android_app/assets/www/app.css'});
 await p.addStyleTag({path:'android_app/assets/www/jam.css'});
 await p.evaluate(()=>{
 Object.assign(window,{sent:[],playerA:{muted:false},playerB:{muted:false},state:{token:'fake',queue:[],queueIndex:0,currentTrack:{title:'Тест',artists:'Автор'}},formatArtistName:v=>v,clearNoisyAutoResume(){},playPrev(){sent.push('prev')},handleMediaAction(cmd){sent.push(cmd)},YandexClient:{getHeaders:()=>({}),search:async()=>({tracks:[{id:123,title:'Music',artists:'Artist'}]})},yandexFetch:async()=>({ok:true,json:async()=>({result:[{id:123,title:'Music',artists:'Artist'}]})}),FckCatalog:{present:t=>({...t})},isCrossfading:false,preloadPlayer:{pause(){},removeAttribute(){}},
-renderQueuePanel(){},syncNativeMedia(){},savePlaybackState(){},showToast(){},resetCrossfadeState(){},isNavigating:false,playbackRequestId:0,playQueueTrack(t){window.played=t.id},LibertyJam:{leave(){},start(code){ymJamEvent(code?'guest':'host',code?'{"now":["Music","Artist"],"playing":true,"queue":[["ABC","DEF"]]}':'YM1-'+'a'.repeat(27))},publish(s){window.data=JSON.parse(s)},send(cmd){sent.push(cmd);return true}}})
+renderQueuePanel(){},syncNativeMedia(){},savePlaybackState(){},showToast(){},resetCrossfadeState(){},isNavigating:false,playbackRequestId:0,playQueueTrack(t){window.played=t.id},LibertyJam:{discover(){for(let i=0;i<2;i++)ymJamEvent('found','YM1-'+'a'.repeat(27)+' 192.168.1.5 Phone')},leave(){},start(code){ymJamEvent(code?'guest':'host',code?'{"now":["Music","Artist"],"playing":true,"queue":[["ABC","DEF"]]}':'YM1-'+'a'.repeat(27))},publish(s){window.data=JSON.parse(s)},send(cmd){sent.push(cmd);return true}}})
 });
 const app=fs.readFileSync('android_app/assets/www/app.js','utf8');
 for(const name of ['nextPriorityIndex','enqueuePlayback','getNextTrack','playNext']){
@@ -45,7 +45,9 @@ assert.deepEqual(await p.evaluate(()=>[getNextTrack().id,data.queue[0][0],state.
 await p.evaluate(()=>playNext());
 assert.deepEqual(await p.evaluate(()=>[played,state.queueIndex,getNextTrack().id]),[456,5,123]);
 await p.click('#jam-leave');
-await p.fill('#jam-join input','YM1-'+'a'.repeat(27));await p.click('#jam-join button');
+assert.equal(await p.locator('#jam-rooms button').count(),1);
+assert.equal(await p.locator('#jam-rooms span').innerText(),'Phone · 192.168.1.5');
+await p.click('#jam-rooms button');
 assert.equal(await p.evaluate(()=>playerA.muted&&playerB.muted),true);
 assert.equal(await p.innerText('#jam-track'),'Music');
 await p.click('#jam-toggle');await p.click('[data-command=next]');

@@ -13,6 +13,8 @@ public final class JamBridge {
     private static volatile JamBridge current;
     private final WebView view;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private JamRoom.Discovery discovery;
+    private android.net.wifi.WifiManager.MulticastLock lock;
     private volatile JamRoom room;
     private volatile int generation;
 
@@ -46,7 +48,7 @@ public final class JamBridge {
         for (Network n: manager.getAllNetworks()) {
             NetworkCapabilities caps=manager.getNetworkCapabilities(n);
             LinkProperties props=manager.getLinkProperties(n);
-            if (caps!=null && props!=null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            if (caps!=null && props!=null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
                 && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))
                 wifi.add(props.getInterfaceName());
         }
@@ -64,6 +66,35 @@ public final class JamBridge {
         return fallback;
     }
 
+    @JavascriptInterface public synchronized void discover() {
+        if (room!=null) return;
+        leave();
+        final int id=generation;
+        try {
+            InterfaceAddress link=lan();
+            if (link==null || link.getBroadcast()==null) { emit(id,"scanError","wifi");return; }
+            discovery=new JamRoom.Discovery(link.getAddress(),link.getNetworkPrefixLength(),
+                link.getBroadcast(),null,(type,data)->emit(id,type,data));
+            discovery.start();
+        } catch (Exception failure) { emit(id,"scanError","network"); }
+    }
+
+    private synchronized void advertise(int id, InterfaceAddress link, String invite) {
+        if (id!=generation || room==null) return;
+        try {
+            android.net.wifi.WifiManager wifi=(android.net.wifi.WifiManager)view.getContext()
+                .getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifi!=null) {
+                lock=wifi.createMulticastLock("LibertyJam");
+                lock.acquire();
+            }
+        } catch (RuntimeException unavailable) { lock=null; }
+        discovery=new JamRoom.Discovery(link.getAddress(),link.getNetworkPrefixLength(),
+            null,invite+" "+Build.MODEL,(type,data)->emit(id,type,data));
+        emit(id,"host",Build.MODEL+" · "+link.getAddress().getHostAddress());
+        discovery.start();
+    }
+
     @JavascriptInterface public synchronized void start(String invite) {
         leave();
         final int id=generation;
@@ -72,13 +103,21 @@ public final class JamBridge {
             if (link==null) { emit(id,"error","wifi");return; }
             boolean host=invite==null || invite.isEmpty();
             room=new JamRoom(link.getAddress(),link.getNetworkPrefixLength(),
-                host?null:invite,(type,data)->emit(id,type,data));
+                host?null:invite,(type,data)->{
+                    if ("host".equals(type)) advertise(id,link,data);
+                    else emit(id,type,data);
+                });
             if (host) room.startHost(); else room.startGuest();
         } catch (Exception failure) { emit(id,"error","network"); }
     }
 
     @JavascriptInterface public synchronized void leave() {
         generation++;
+        if (discovery!=null) { discovery.close(); discovery=null; }
+        if (lock!=null) {
+            try { lock.release(); } catch (RuntimeException ignored) {}
+            lock=null;
+        }
         JamRoom old=room;
         room=null;
         if (old!=null) old.close();
