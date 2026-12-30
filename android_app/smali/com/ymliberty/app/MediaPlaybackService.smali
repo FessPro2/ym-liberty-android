@@ -1001,63 +1001,12 @@
     .catch Ljava/lang/Exception; {:try_start_icon .. :try_end_icon} :catch_icon
 
     :catch_icon
-    :try_start_1
-    sget v0, Landroid/os/Build$VERSION;->SDK_INT:I
-
-    const/16 v1, 0x15
-
-    if-lt v0, v1, :cond_34
-
-    new-instance v0, Landroid/media/session/MediaSession;
-
-    const-string v1, "YMLiberty"
-
-    invoke-direct {v0, p0, v1}, Landroid/media/session/MediaSession;-><init>(Landroid/content/Context;Ljava/lang/String;)V
-
+    new-instance v0, Lcom/ymliberty/app/MediaSessionCallback;
+    invoke-direct {v0}, Lcom/ymliberty/app/MediaSessionCallback;-><init>()V
+    invoke-static {p0, v0}, Lcom/ymliberty/app/AutoSession;->acquire(Landroid/content/Context;Landroid/media/session/MediaSession$Callback;)Landroid/media/session/MediaSession;
+    move-result-object v0
     iput-object v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mMediaSession:Landroid/media/session/MediaSession;
 
-    const/4 v1, 0x3
-
-    invoke-virtual {v0, v1}, Landroid/media/session/MediaSession;->setFlags(I)V
-
-    new-instance v1, Lcom/ymliberty/app/MediaSessionCallback;
-
-    invoke-direct {v1}, Lcom/ymliberty/app/MediaSessionCallback;-><init>()V
-
-    invoke-virtual {v0, v1}, Landroid/media/session/MediaSession;->setCallback(Landroid/media/session/MediaSession$Callback;)V
-
-    # Tapping the lock-screen / Android Auto artwork used to do nothing.
-    # Point the session at MainActivity so it reopens the app.
-    new-instance v2, Landroid/content/Intent;
-
-    const-class v3, Lcom/ymliberty/app/MainActivity;
-
-    invoke-direct {v2, p0, v3}, Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V
-
-    const/high16 v3, 0x14000000
-
-    invoke-virtual {v2, v3}, Landroid/content/Intent;->setFlags(I)Landroid/content/Intent;
-
-    const/4 v3, 0x0
-
-    # FLAG_IMMUTABLE (0x4000000) is mandatory from Android 12: passing 0 makes
-    # PendingIntent.getActivity throw IllegalArgumentException.
-    const/high16 v4, 0x4000000
-
-    invoke-static {p0, v3, v2, v4}, Landroid/app/PendingIntent;->getActivity(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;
-
-    move-result-object v2
-
-    invoke-virtual {v0, v2}, Landroid/media/session/MediaSession;->setSessionActivity(Landroid/app/PendingIntent;)V
-
-    const/4 v1, 0x1
-
-    invoke-virtual {v0, v1}, Landroid/media/session/MediaSession;->setActive(Z)V
-    :try_end_1
-    .catch Ljava/lang/Exception; {:try_start_1 .. :try_end_1} :catch_1
-
-    :catch_1
-    :cond_34
     :try_start_noisy
     new-instance v0, Lcom/ymliberty/app/NoisyAudioReceiver;
 
@@ -1155,23 +1104,7 @@
     :catch_0
     :cond_d
 
-    iget-object v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mMediaSession:Landroid/media/session/MediaSession;
-
-    if-eqz v0, :cond_1c
-
-    :try_start_1
-    const/4 v1, 0x0
-
-    invoke-virtual {v0, v1}, Landroid/media/session/MediaSession;->setActive(Z)V
-
-    iget-object v0, p0, Lcom/ymliberty/app/MediaPlaybackService;->mMediaSession:Landroid/media/session/MediaSession;
-
-    invoke-virtual {v0}, Landroid/media/session/MediaSession;->release()V
-    :try_end_1
-    .catch Ljava/lang/Exception; {:try_start_1 .. :try_end_1} :catch_1
-
-    :catch_1
-    :cond_1c
+    invoke-static {}, Lcom/ymliberty/app/AutoSession;->release()V
     const/4 v0, 0x0
 
     sput-object v0, Lcom/ymliberty/app/MediaPlaybackService;->sInstance:Lcom/ymliberty/app/MediaPlaybackService;

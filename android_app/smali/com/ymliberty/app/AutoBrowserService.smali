@@ -2,6 +2,9 @@
 .super Landroid/service/media/MediaBrowserService;
 .implements Landroid/content/ServiceConnection;
 
+.implements Ljava/lang/Runnable;
+
+.field private requested:Z
 .field private bound:Z
 
 .method public constructor <init>()V
@@ -13,6 +16,15 @@
 .method public onCreate()V
     .locals 2
     invoke-super {p0}, Landroid/service/media/MediaBrowserService;->onCreate()V
+    # Publish a usable token before the first browser connection is handled.
+    new-instance v0, Lcom/ymliberty/app/MediaSessionCallback;
+    invoke-direct {v0}, Lcom/ymliberty/app/MediaSessionCallback;-><init>()V
+    invoke-static {p0, v0}, Lcom/ymliberty/app/AutoSession;->acquire(Landroid/content/Context;Landroid/media/session/MediaSession$Callback;)Landroid/media/session/MediaSession;
+    move-result-object v0
+    invoke-virtual {v0}, Landroid/media/session/MediaSession;->getSessionToken()Landroid/media/session/MediaSession$Token;
+    move-result-object v0
+    invoke-virtual {p0, v0}, Landroid/service/media/MediaBrowserService;->setSessionToken(Landroid/media/session/MediaSession$Token;)V
+
     # Keep the private playback service and its session alive while browsing.
     new-instance v0, Landroid/content/Intent;
     const-class v1, Lcom/ymliberty/app/MediaPlaybackService;
@@ -25,18 +37,7 @@
 .end method
 
 .method public onServiceConnected(Landroid/content/ComponentName;Landroid/os/IBinder;)V
-    .locals 1
-    invoke-virtual {p0}, Landroid/service/media/MediaBrowserService;->getSessionToken()Landroid/media/session/MediaSession$Token;
-    move-result-object v0
-    if-nez v0, :done
-    sget-object v0, Lcom/ymliberty/app/MediaPlaybackService;->sInstance:Lcom/ymliberty/app/MediaPlaybackService;
-    if-eqz v0, :done
-    iget-object v0, v0, Lcom/ymliberty/app/MediaPlaybackService;->mMediaSession:Landroid/media/session/MediaSession;
-    if-eqz v0, :done
-    invoke-virtual {v0}, Landroid/media/session/MediaSession;->getSessionToken()Landroid/media/session/MediaSession$Token;
-    move-result-object v0
-    invoke-virtual {p0, v0}, Landroid/service/media/MediaBrowserService;->setSessionToken(Landroid/media/session/MediaSession$Token;)V
-    :done
+    .locals 0
     return-void
 .end method
 
@@ -51,6 +52,10 @@
     if-eqz v0, :done
     invoke-virtual {p0, p0}, Landroid/content/Context;->unbindService(Landroid/content/ServiceConnection;)V
     :done
+    const/4 v0, 0x0
+    iput-boolean v0, p0, Lcom/ymliberty/app/AutoBrowserService;->requested:Z
+    invoke-static {}, Lcom/ymliberty/app/AutoSession;->release()V
+    invoke-static {}, Lcom/ymliberty/app/MainActivity;->releaseIfIdle()V
     invoke-super {p0}, Landroid/service/media/MediaBrowserService;->onDestroy()V
     return-void
 .end method
@@ -67,6 +72,16 @@
     const/4 v0, 0x0
     return-object v0
     :allow
+    # Queue WebView initialization only after an authorized browser connects.
+    iget-boolean v0, p0, Lcom/ymliberty/app/AutoBrowserService;->requested:Z
+    if-nez v0, :root
+    const/4 v0, 0x1
+    iput-boolean v0, p0, Lcom/ymliberty/app/AutoBrowserService;->requested:Z
+    new-instance v0, Landroid/os/Handler;
+    invoke-direct {v0}, Landroid/os/Handler;-><init>()V
+    const-wide/16 v1, 0x96
+    invoke-virtual {v0, p0, v1, v2}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
+    :root
     new-instance v0, Landroid/service/media/MediaBrowserService$BrowserRoot;
     const-string v1, "root"
     const/4 v2, 0x0
@@ -75,28 +90,18 @@
 .end method
 
 .method public onLoadChildren(Ljava/lang/String;Landroid/service/media/MediaBrowserService$Result;)V
-    .locals 4
-    new-instance v0, Ljava/util/ArrayList;
-    invoke-direct {v0}, Ljava/util/ArrayList;-><init>()V
-    const-string v1, "root"
-    invoke-virtual {v1, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v1
-    if-eqz v1, :send
-    new-instance v1, Landroid/media/MediaDescription$Builder;
-    invoke-direct {v1}, Landroid/media/MediaDescription$Builder;-><init>()V
-    const-string v2, "resume"
-    invoke-virtual {v1, v2}, Landroid/media/MediaDescription$Builder;->setMediaId(Ljava/lang/String;)Landroid/media/MediaDescription$Builder;
-    const-string v2, "Продолжить воспроизведение"
-    invoke-virtual {v1, v2}, Landroid/media/MediaDescription$Builder;->setTitle(Ljava/lang/CharSequence;)Landroid/media/MediaDescription$Builder;
-    const-string v2, "Последний трек или Моя волна"
-    invoke-virtual {v1, v2}, Landroid/media/MediaDescription$Builder;->setSubtitle(Ljava/lang/CharSequence;)Landroid/media/MediaDescription$Builder;
-    invoke-virtual {v1}, Landroid/media/MediaDescription$Builder;->build()Landroid/media/MediaDescription;
-    move-result-object v1
-    new-instance v2, Landroid/media/browse/MediaBrowser$MediaItem;
-    const/4 v3, 0x2
-    invoke-direct {v2, v1, v3}, Landroid/media/browse/MediaBrowser$MediaItem;-><init>(Landroid/media/MediaDescription;I)V
-    invoke-virtual {v0, v2}, Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z
-    :send
+    .locals 1
+    invoke-static {p1}, Lcom/ymliberty/app/AutoSession;->children(Ljava/lang/String;)Ljava/util/List;
+    move-result-object v0
     invoke-virtual {p2, v0}, Landroid/service/media/MediaBrowserService$Result;->sendResult(Ljava/lang/Object;)V
+    return-void
+.end method
+
+.method public run()V
+    .locals 1
+    iget-boolean v0, p0, Lcom/ymliberty/app/AutoBrowserService;->requested:Z
+    if-eqz v0, :done
+    invoke-static {p0}, Lcom/ymliberty/app/MainActivity;->acquire(Landroid/content/Context;)Landroid/webkit/WebView;
+    :done
     return-void
 .end method

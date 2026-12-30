@@ -38,7 +38,8 @@
 
 .method public onPlay()V
     .locals 2
-    sget-object v0, Lcom/ymliberty/app/MediaPlaybackService;->sInstance:Lcom/ymliberty/app/MediaPlaybackService;
+    invoke-static {}, Lcom/ymliberty/app/AutoSession;->context()Landroid/content/Context;
+    move-result-object v0
     if-eqz v0, :play
     invoke-static {v0}, Lcom/ymliberty/app/MainActivity;->acquire(Landroid/content/Context;)Landroid/webkit/WebView;
     :play
@@ -130,7 +131,8 @@
     invoke-virtual {p0}, Lcom/ymliberty/app/MediaSessionCallback;->onPlay()V
     return-void
     :search
-    sget-object v0, Lcom/ymliberty/app/MediaPlaybackService;->sInstance:Lcom/ymliberty/app/MediaPlaybackService;
+    invoke-static {}, Lcom/ymliberty/app/AutoSession;->context()Landroid/content/Context;
+    move-result-object v0
     if-eqz v0, :done
     invoke-static {v0}, Lcom/ymliberty/app/MainActivity;->acquire(Landroid/content/Context;)Landroid/webkit/WebView;
     const-string v0, "search:"

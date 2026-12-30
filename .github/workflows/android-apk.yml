@@ -51,6 +51,7 @@ jobs:
           if [[ ! -x "$ANDROID_HOME/build-tools/34.0.0/d8" || ! -f "$ANDROID_HOME/platforms/android-34/android.jar" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34"
           fi
+          cp tools/AutoColdStart.java native-src/com/ymliberty/app/
           python3 tools/build-native-ranges.py
           test -f android_app/smali/com/ymliberty/app/JamBridge.smali
           grep -Fq 'install(Landroid/content/Context;Landroid/webkit/WebView;)V' android_app/smali/com/ymliberty/app/FckNative.smali
@@ -61,7 +62,12 @@ jobs:
             sed -i -E "s/android:versionCode=\"[0-9]+\"/android:versionCode=\"$1\"/;s/android:versionName=\"[^\"]+\"/android:versionName=\"2.0.2-auto.$1\"/" android_app/AndroidManifest.xml
             java -jar "$RUNNER_TEMP/apktool.jar" b -f android_app -o "$RUNNER_TEMP/$2.apk"
           }
+          cp android_app/AndroidManifest.xml "$RUNNER_TEMP/production.xml"
+          sed -i '/<\/manifest>/i\    <instrumentation android:name="com.ymliberty.app.AutoColdStart" android:targetPackage="com.ymliberty.app" />' android_app/AndroidManifest.xml
           build_apk "$((code-1))" previous
+          mv "$RUNNER_TEMP/production.xml" android_app/AndroidManifest.xml
+          rm android_app/smali/com/ymliberty/app/AutoColdStart*.smali
+          rm -rf android_app/build
           build_apk "$code" raw
           tools=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -1)
           echo "BT=$(dirname "$tools")" >> "$GITHUB_ENV"
@@ -129,6 +135,8 @@ jobs:
           adb shell input keyevent 82
           adb install -g "$RUNNER_TEMP/base-signed.apk"
           adb shell dumpsys package com.ymliberty.app | grep -F "versionCode=$((VERSION_CODE-1)) "
+          timeout 50s adb shell am instrument -w com.ymliberty.app/.AutoColdStart | tee "$RUNNER_TEMP/cold.log"
+          grep -Fq 'auto=cold-start-ok' "$RUNNER_TEMP/cold.log"
           adb install -r -g YM-Liberty-Auto.apk
           adb shell dumpsys package com.ymliberty.app | grep -F "versionCode=$VERSION_CODE "
           adb logcat -c
