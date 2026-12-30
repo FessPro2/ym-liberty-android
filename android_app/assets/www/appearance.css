@@ -121,7 +121,7 @@ html[data-theme] .jam-open.live::before {color:#08090b;}
 }
 #accent-choices {grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;}
 #accent-choices button {
-  display:grid;place-items:center;min-height:42px;width:100%;border:0;background:transparent;
+  display:grid;place-items:center;min-width:0;min-height:44px;width:100%;padding:0;border:0;background:transparent;
 }
 #accent-choices button::before {
   content:"";width:28px;height:28px;border-radius:50%;background:var(--swatch);color:#000;font:700 16px/28px sans-serif;
@@ -145,3 +145,8 @@ html[data-theme] #dynamic-bg {pointer-events:none;}
 html[data-theme] .full-player .play-circle-btn .player-glyph,
 html[data-theme] .wave-card-play .player-glyph {color:#08090b;}
 html[data-theme] #view-settings .appearance-editor {display:block;}
+
+@media (max-width:355px) {
+  #accent-choices {grid-template-columns:repeat(4,minmax(0,1fr));}
+  #theme-choices {grid-template-columns:repeat(2,minmax(0,1fr));}
+}

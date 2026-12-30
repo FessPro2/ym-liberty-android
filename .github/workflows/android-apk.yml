@@ -6,6 +6,22 @@ on:
 permissions:
   contents: read
 jobs:
+  windows-signing:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test keystore creation and reuse under Windows PowerShell
+        env:
+          YM_SIGN_TEST: '1'
+        shell: cmd
+        run: call tools\Setup-Liberty.cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Setup-Liberty-Windows-${{ github.run_attempt }}
+          path: tools/Setup-Liberty.cmd
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -38,12 +54,23 @@ jobs:
           python3 tools/build-native-ranges.py
           test -f android_app/smali/com/ymliberty/app/JamBridge.smali
           grep -Fq 'install(Landroid/content/Context;Landroid/webkit/WebView;)V' android_app/smali/com/ymliberty/app/FckNative.smali
-          java -jar "$RUNNER_TEMP/apktool.jar" b android_app -o "$RUNNER_TEMP/raw.apk"
+          code=$((1000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          build_apk() {
+            sed -i -E "s/versionCode: '[0-9]+'/versionCode: '$1'/;s/versionName: '[^']+'/versionName: '2.0.2-auto.$1'/" android_app/apktool.yml
+            sed -i -E "s/android:versionCode=\"[0-9]+\"/android:versionCode=\"$1\"/;s/android:versionName=\"[^\"]+\"/android:versionName=\"2.0.2-auto.$1\"/" android_app/AndroidManifest.xml
+            java -jar "$RUNNER_TEMP/apktool.jar" b -f android_app -o "$RUNNER_TEMP/$2.apk"
+          }
+          build_apk "$((code-1))" previous
+          build_apk "$code" raw
           tools=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -1)
           echo "BT=$(dirname "$tools")" >> "$GITHUB_ENV"
           "$tools" -f -p 4 "$RUNNER_TEMP/raw.apk" "$RUNNER_TEMP/aligned.apk"
-      - name: Sign and verify test APK
+          "$tools" -f -p 4 "$RUNNER_TEMP/previous.apk" "$RUNNER_TEMP/base.apk"
+      - name: Sign and verify APKs
+        id: sign
         env:
+          BUNDLE: ${{ secrets.YM_SIGNING_BUNDLE }}
           STORE: ${{ secrets.YM_KEYSTORE_BASE64 }}
           PASS: ${{ secrets.YM_KEYSTORE_PASSWORD }}
           ALIAS: ${{ secrets.YM_KEY_ALIAS }}
@@ -51,16 +78,30 @@ jobs:
           set -euo pipefail
           ks="$RUNNER_TEMP/test.jks"
           trap 'rm -f "$ks"' EXIT
-          if [[ -n "$STORE" ]]; then
+          stable=true
+          opts=()
+          if [[ -n "$BUNDLE" ]]; then
+            export PASS="${BUNDLE%%:*}"
+            printf '%s' "${BUNDLE#*:}" | tr -d '\r\n' | base64 -d > "$ks"
+            opts=(--ks-type PKCS12)
+          elif [[ -n "$STORE" ]]; then
             printf '%s' "$STORE" | base64 -d > "$ks"
+            opts=(--ks-key-alias "$ALIAS")
           else
+            stable=false
             export PASS=$(openssl rand -hex 20)
-            ALIAS=debug
-            keytool -genkeypair -keystore "$ks" -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 3650 -storepass:env PASS -keypass:env PASS -dname "CN=YM Liberty Test"
-            echo "::warning::Temporary signing key. Updates require the same signing key."
+            keytool -genkeypair -storetype PKCS12 -keystore "$ks" -alias test -keyalg RSA -keysize 3072 -validity 3650 -storepass:env PASS -keypass:env PASS -dname "CN=Emulator Only"
+            opts=(--ks-type PKCS12)
+            echo "::warning::Run Setup-Liberty.cmd to enable downloads. Temporary key only for emulator testing."
           fi
-          "$BT/apksigner" sign --ks "$ks" --ks-key-alias "$ALIAS" --ks-pass env:PASS --key-pass env:PASS --out YM-Liberty-Auto.apk "$RUNNER_TEMP/aligned.apk"
-          "$BT/apksigner" verify --verbose --print-certs YM-Liberty-Auto.apk
+          unset BUNDLE STORE
+          sign() {
+            "$BT/apksigner" sign --ks "$ks" "${opts[@]}" --ks-pass env:PASS --key-pass env:PASS --out "$2" "$1"
+            "$BT/apksigner" verify --verbose --print-certs "$2"
+          }
+          sign "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/base-signed.apk"
+          sign "$RUNNER_TEMP/aligned.apk" YM-Liberty-Auto.apk
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
       - name: Boot Android and check cold start
         timeout-minutes: 10
         run: |
@@ -86,7 +127,10 @@ jobs:
             sleep 2
           done
           adb shell input keyevent 82
-          adb install -g YM-Liberty-Auto.apk
+          adb install -g "$RUNNER_TEMP/base-signed.apk"
+          adb shell dumpsys package com.ymliberty.app | grep -F "versionCode=$((VERSION_CODE-1)) "
+          adb install -r -g YM-Liberty-Auto.apk
+          adb shell dumpsys package com.ymliberty.app | grep -F "versionCode=$VERSION_CODE "
           adb logcat -c
           adb shell am start -W -n com.ymliberty.app/.MainActivity
           sleep 10
@@ -103,7 +147,8 @@ jobs:
           adb shell dumpsys window | grep 'mCurrentFocus.*com.ymliberty.app'
           if adb logcat -d -b crash | grep -q 'Process: com.ymliberty.app,'; then exit 1; fi
       - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.stable == 'true'
         with:
-          name: YM-Liberty-Auto-${{ github.run_number }}
+          name: YM-Liberty-Auto-${{ github.run_number }}-${{ github.run_attempt }}
           path: YM-Liberty-Auto.apk
           if-no-files-found: error
