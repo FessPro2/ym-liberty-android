@@ -3,7 +3,7 @@
   const bridge = window.LibertyJam;
   const $ = id => document.getElementById('jam-' + id);
   const panel = document.getElementById('jam');
-  let mode = '', epoch = 0, searchId = 0, lastQueue = '', target = null, loaded = '', loading = '', retryAt = 0, generation = 0, disconnected = false;
+  let mode = '', epoch = 0, searchId = 0, lastQueue = '', target = null, priorMute = [];
   let work = Promise.resolve(), waiting = 0, ticker, receipts = [], request = '';
   const say = msg => { $('note').textContent = msg; };
   const clean = value => String(value || '').slice(0,100);
@@ -141,9 +141,9 @@
     ++epoch; ++searchId;
     if (mode==='guest') {
       mode='';
-      ++generation;
-      target=null; localTrack=null; queueKey=''; loaded=loading=''; retryAt=0; disconnected=false;
+      target=null; localTrack=null; queueKey='';
       window.handleMediaAction('pause');
+      [playerA.muted,playerB.muted]=priorMute;
     }
     dragging=false;
     mode=''; request=''; receipts=[]; lastQueue='';
@@ -152,7 +152,7 @@
     $('invite').textContent='';
     $('find').reset();
     $('results').textContent=''; $('list').textContent='';
-    $('status').textContent=msg || 'Подключитесь к одной сети Wi-Fi. Музыка играет на каждом устройстве.';
+    $('status').textContent=msg || 'Подключитесь к одной сети Wi-Fi. Звук только у ведущего.';
     say('');layout();
     if (restart) scan();
   }
@@ -206,27 +206,7 @@
   $('position').onchange=e=>{dragging=false;send('seek:'+Math.round(Number(e.target.value)));};
   $('position').onblur=()=>{dragging=false;};
 
-  function align() {
-    if (!target || mode!=='guest' || loaded!==target.id || !loaded) return;
-    const p=activePlayer;
-    const playing=target.playing && !disconnected;
-    const seconds=(target.position+(playing?performance.now()-target.at:0))/1000;
-    if (p.readyState>=1 && Number.isFinite(p.duration) && !p.seeking &&
-        Math.abs(p.currentTime-seconds)>(playing?0.55:0.1)) {
-      p.currentTime=Math.min(p.duration,seconds);
-      lastAudioSampleTime=p.currentTime;
-    }
-    if (!playing) { if (!p.paused) p.pause(); return; }
-    if (p.readyState>=1 && p.paused && seconds<p.duration && Date.now()>=retryAt) {
-      const current=generation;
-      p.play().catch(()=>{
-        if (current!==generation || !target?.playing) return;
-        retryAt=Date.now()+2500;
-        say('Не удалось начать воспроизведение на этом устройстве');
-      });
-    }
-  }
-
+  window.jamRemote=()=>mode==='guest'?target:null;
   let localTrack=null, queueKey='';
   function mirrorQueue() {
     if (!localTrack || !target || target.id!==trackId(localTrack)) return;
@@ -240,51 +220,34 @@
     window.publishCarQueue?.();
   }
 
-  async function follow(data) {
+  function follow(data) {
     const id=valid(String(data.id))?String(data.id):'';
     const position=Number.isSafeInteger(data.position)&&data.position>=0?data.position:0;
-    if (target?.id!==id) {
-      ++generation;
-      activePlayer.pause();
-      loaded=loading=''; retryAt=0;
+    const duration=Number.isSafeInteger(data.duration)&&data.duration>0?data.duration:0;
+    const changed=id!==target?.id;
+    const refresh=changed || target?.playing!==data.playing;
+    target={id,position,playing:data.playing===true,duration};
+    if (changed && id) {
+      localTrack={id,title:clean(data.now?.[0]),artists:clean(data.now?.[1])};
+      const current=localTrack;
+      const show=cover=>updateTrackUI({id,title:current.title,artist:current.artists,cover,track:current});
+      show(PLACEHOLDER_COVER);
+      // Metadata only. Guests never request an audio URL.
+      resolveTrack(id).then(t=>{
+        if (current!==localTrack || target?.id!==id) return;
+        const cover=FckCatalog.image(t.coverUri);
+        if (cover) show(cover);
+      }).catch(()=>{});
     }
-    target={id,position,playing:data.playing===true,at:performance.now()};
-    if (!id) {
-      if (data.now?.[0]) say('Для звука выберите трек из каталога и обновите приложение у ведущего');
-      return;
-    }
-    if (loaded===id && !activePlayer.error) {mirrorQueue();align();return;}
-    if (loading || Date.now()<retryAt) return;
-    const current=++generation;
-    loading=id;
-    try {
-      const [t,stream]=await Promise.all([resolveTrack(id),fetchTrackStream(id,!!activePlayer.error)]);
-      if (current!==generation) return;
-      if (!stream?.streamUrl) throw Error();
-      const cover=FckCatalog.image(t.coverUri)||PLACEHOLDER_COVER;
-      localTrack=t;
-      mirrorQueue();
-      updateTrackUI({id,title:t.title,artist:t.artists,cover,explicit:t.explicit,track:t,artistId:getTrackArtistId(t)});
-      applyResolvedAudioSource(id,stream);
-      if (activePlayer.error) retryAt=Date.now()+3000;
-      activePlayer.src=stream.streamUrl;
-      activePlayer.addEventListener('loadedmetadata',()=>{if(current===generation) align();},{once:true});
-      activePlayer.load();
-      loaded=id;
-      align();
-    } catch (_) {
-      if (current!==generation) return;
-      retryAt=Date.now()+5000;
-      say('Трек недоступен на этом устройстве. Проверьте интернет и аккаунт.');
-    } finally {if (current===generation) loading='';}
+    if (id) mirrorQueue();
+    if (refresh) updatePlayButtons();
+    updateProgress();
   }
 
   window.jamControl=cmd=>{
     if (mode!=='guest') return false;
-    if (cmd==='noisy' || cmd==='stop') {disconnected=true;activePlayer.pause();return true;}
-    if (cmd==='output_connected') {disconnected=false;align();return true;}
-    if (cmd==='play_pause') cmd=disconnected || !target?.playing?'play':'pause';
-    if (cmd==='play') disconnected=false;
+    if (['noisy','stop','output_connected'].includes(cmd)) return true;
+    if (cmd==='play_pause') cmd=target?.playing?'pause':'play';
     if (!/^(play|pause|prev|next|seek:[0-9]{1,9}|select:[1-9][0-9]{0,15})$/.test(cmd)) return false;
     send(cmd);
     return true;
@@ -360,11 +323,18 @@
     } else if (type==='guest' && (mode==='joining'||mode==='guest')) {
       if (mode==='joining') {
         window.handleMediaAction('pause');
+        priorMute=[playerA.muted,playerB.muted];
         mode='guest';
-        $('status').textContent='Вы гость · музыка играет на всех устройствах';
+        for (const player of [playerA,playerB]) {
+          player.muted=true;
+          player.pause();
+          player.removeAttribute('src');
+          player.load();
+        }
+        $('status').textContent='Вы гость · звук только у ведущего';
         layout();
       }
-      try {const data=JSON.parse(value);display(data);follow(data).catch(()=>say('Ошибка синхронизации'));} catch (_) {say('Не удалось прочитать очередь');}
+      try {const data=JSON.parse(value);display(data);follow(data);} catch (_) {say('Не удалось прочитать очередь');}
     } else if (type==='command') apply(value);
     else if (type==='uncertain') say('Проверьте очередь. Ответ ведущего не получен.');
   };

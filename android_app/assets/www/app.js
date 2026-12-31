@@ -2575,17 +2575,18 @@ function isPlainVibePlaying() {
 }
 
 function updatePlayButtons() {
-    const icon = state.isPlaying ? 'pause' : 'play';
-    dom.fullPlayer?.classList.toggle('is-playing', !!state.isPlaying);
-    dom.fullPlayer?.classList.toggle('is-paused', !state.isPlaying);
-    dom.miniPlayer?.classList.toggle('is-playing', !!state.isPlaying);
-    dom.miniPlayer?.classList.toggle('is-paused', !state.isPlaying);
-    if (state.isPlaying) startAuraLoop();
+    const playing=window.jamRemote?.()?.playing ?? state.isPlaying;
+    const icon = playing ? 'pause' : 'play';
+    dom.fullPlayer?.classList.toggle('is-playing', !!playing);
+    dom.fullPlayer?.classList.toggle('is-paused', !playing);
+    dom.miniPlayer?.classList.toggle('is-playing', !!playing);
+    dom.miniPlayer?.classList.toggle('is-paused', !playing);
+    if (playing) startAuraLoop();
     dom.miniBtnPlay.innerHTML = playerIconSvg(icon);
-    dom.miniBtnPlay.setAttribute('aria-label', state.isPlaying ? 'Пауза' : 'Продолжить');
+    dom.miniBtnPlay.setAttribute('aria-label', playing ? 'Пауза' : 'Продолжить');
     dom.fullBtnPlay.innerHTML = playerIconSvg(icon);
-    dom.fullBtnPlay.setAttribute('aria-label', state.isPlaying ? 'Пауза' : 'Воспроизвести');
-    const wavePlaying = state.isPlaying && isPlainVibePlaying();
+    dom.fullBtnPlay.setAttribute('aria-label', playing ? 'Пауза' : 'Воспроизвести');
+    const wavePlaying = playing && isPlainVibePlaying();
     dom.vibePlayBtn.innerHTML = playerIconSvg(wavePlaying ? 'pause' : 'play');
     dom.vibePlayBtn.setAttribute('aria-label', wavePlaying ? 'Приостановить Мою Волну' : 'Запустить Мою Волну');
     const waveCard = document.getElementById('wave-card');
@@ -2596,7 +2597,7 @@ function updatePlayButtons() {
 
     // Dynamic 3D Cover Pop / Recede on Play/Pause
     if (dom.fullCover) {
-      if (state.isPlaying) {
+      if (playing) {
         dom.fullCover.classList.add('playing');
       } else {
         dom.fullCover.classList.remove('playing');
@@ -2607,6 +2608,7 @@ function updatePlayButtons() {
 // Audio Events for Both Dual Players
 function bindAudioPlayerEvents(player) {
   player.addEventListener('play', (e) => {
+    if (window.isLibertyJamGuest?.()) { player.pause(); return; }
 
     if (e.target !== activePlayer) return;
     state.mediaStopped = false;
@@ -2763,6 +2765,18 @@ function setSliderProgress(percent) {
 }
 
 function updateProgress() {
+  const remote=window.jamRemote?.();
+  if (remote) {
+    const percent=remote.duration?Math.min(100,remote.position*100/remote.duration):0;
+    if (!state.isDraggingSlider) {
+      if (dom.progressSlider) dom.progressSlider.value=percent;
+      setSliderProgress(percent);
+      if (dom.timeCurrent) dom.timeCurrent.textContent=formatTime(remote.position/1000);
+    }
+    if (dom.timeTotal) dom.timeTotal.textContent=formatTime(remote.duration/1000);
+    if (dom.miniProgress) dom.miniProgress.style.width=percent+'%';
+    return;
+  }
   if (activePlayer && activePlayer.duration && !isNaN(activePlayer.duration)) {
     const current = activePlayer.currentTime || 0;
     const duration = activePlayer.duration;
@@ -2802,7 +2816,7 @@ if (dom.progressSlider) {
     // Follow the thumb while scrubbing: updateProgress deliberately skips the
     // slider during a drag, so without this the fill would freeze mid-gesture.
     setSliderProgress(e.target.value);
-    const duration = activePlayer?.duration;
+    const duration = window.jamRemote?.() ? window.jamRemote().duration/1000 : activePlayer?.duration;
     if (duration && !isNaN(duration)) {
       dom.timeCurrent.textContent = formatTime((e.target.value / 100) * duration);
     }
@@ -2810,7 +2824,7 @@ if (dom.progressSlider) {
   
   dom.progressSlider.addEventListener('change', (e) => {
     state.isDraggingSlider = false;
-    const duration = activePlayer?.duration;
+    const duration = window.jamRemote?.() ? window.jamRemote().duration/1000 : activePlayer?.duration;
     if (duration && !isNaN(duration)) {
   if (window.jamControl?.('seek:'+Math.round(e.target.value*duration*10))) return;
       activePlayer.currentTime = (e.target.value / 100) * duration;
