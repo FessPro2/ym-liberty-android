@@ -3,7 +3,7 @@
   const bridge = window.LibertyJam;
   const $ = id => document.getElementById('jam-' + id);
   const panel = document.getElementById('jam');
-  let mode = '', epoch = 0, searchId = 0, lastQueue = '', priorMute = [false,false];
+  let mode = '', epoch = 0, searchId = 0, lastQueue = '', target = null, loaded = '', loading = '', retryAt = 0, generation = 0, disconnected = false;
   let work = Promise.resolve(), waiting = 0, ticker, receipts = [], request = '';
   const say = msg => { $('note').textContent = msg; };
   const clean = value => String(value || '').slice(0,100);
@@ -37,6 +37,12 @@
   }
 
   function display(data) {
+    const slider=$('position');
+    slider.disabled=!(data.duration>0);
+    if (!dragging) {
+      slider.max=data.duration||1;
+      slider.value=data.position||0;
+    }
     $('track').textContent=clean(data.now?.[0]) || 'Выберите трек';
     $('artist').textContent=clean(data.now?.[1]);
     $('toggle').textContent=data.playing?'Пауза':'Играть';
@@ -60,8 +66,9 @@
   function publish() {
     if (mode!=='host') return;
     const start=Math.max(0,state.queueIndex+1);
-    const data={now:info(state.currentTrack),playing:!!state.isPlaying,
-      queue:state.queue.slice(start,start+30).map(info),receipts};
+    const data={id:trackId(state.currentTrack),position:Math.round((activePlayer.currentTime||0)*1000),
+      duration:Math.round((activePlayer.duration||0)*1000),now:info(state.currentTrack),playing:!!state.isPlaying,
+      queue:state.queue.slice(start,start+30).map(t=>[...info(t), trackId(t)]),receipts};
     bridge.publish(JSON.stringify(data));
     if (panel.open) display(data);
   }
@@ -133,16 +140,19 @@
     stopScan();
     ++epoch; ++searchId;
     if (mode==='guest') {
+      mode='';
+      ++generation;
+      target=null; localTrack=null; queueKey=''; loaded=loading=''; retryAt=0; disconnected=false;
       window.handleMediaAction('pause');
-      [playerA.muted,playerB.muted]=priorMute;
     }
+    dragging=false;
     mode=''; request=''; receipts=[]; lastQueue='';
     clearInterval(ticker);
     bridge?.leave();
     $('invite').textContent='';
     $('find').reset();
     $('results').textContent=''; $('list').textContent='';
-    $('status').textContent=msg || 'Подключитесь к одной сети Wi-Fi. Звук будет только у ведущего.';
+    $('status').textContent=msg || 'Подключитесь к одной сети Wi-Fi. Музыка играет на каждом устройстве.';
     say('');layout();
     if (restart) scan();
   }
@@ -191,8 +201,116 @@
     }
   }
 
+  let dragging=false;
+  $('position').oninput=()=>{dragging=true;};
+  $('position').onchange=e=>{dragging=false;send('seek:'+Math.round(Number(e.target.value)));};
+  $('position').onblur=()=>{dragging=false;};
+
+  function align() {
+    if (!target || mode!=='guest' || loaded!==target.id || !loaded) return;
+    const p=activePlayer;
+    const playing=target.playing && !disconnected;
+    const seconds=(target.position+(playing?performance.now()-target.at:0))/1000;
+    if (p.readyState>=1 && Number.isFinite(p.duration) && !p.seeking &&
+        Math.abs(p.currentTime-seconds)>(playing?0.55:0.1)) {
+      p.currentTime=Math.min(p.duration,seconds);
+      lastAudioSampleTime=p.currentTime;
+    }
+    if (!playing) { if (!p.paused) p.pause(); return; }
+    if (p.readyState>=1 && p.paused && seconds<p.duration && Date.now()>=retryAt) {
+      const current=generation;
+      p.play().catch(()=>{
+        if (current!==generation || !target?.playing) return;
+        retryAt=Date.now()+2500;
+        say('Не удалось начать воспроизведение на этом устройстве');
+      });
+    }
+  }
+
+  let localTrack=null, queueKey='';
+  function mirrorQueue() {
+    if (!localTrack || !target || target.id!==trackId(localTrack)) return;
+    if (queueKey===lastQueue && state.queue[0]===localTrack && state.queueIndex===0) return;
+    queueKey=lastQueue;
+    const items=JSON.parse(lastQueue||'[]').filter(item=>valid(String(item?.[2])));
+    state.queueMode='queue';
+    state.queue=[localTrack,...items.map(([title,artists,id])=>({id:String(id),title:clean(title),artists:clean(artists)}))];
+    state.queueIndex=0;
+    renderQueuePanel();
+    window.publishCarQueue?.();
+  }
+
+  async function follow(data) {
+    const id=valid(String(data.id))?String(data.id):'';
+    const position=Number.isSafeInteger(data.position)&&data.position>=0?data.position:0;
+    if (target?.id!==id) {
+      ++generation;
+      activePlayer.pause();
+      loaded=loading=''; retryAt=0;
+    }
+    target={id,position,playing:data.playing===true,at:performance.now()};
+    if (!id) {
+      if (data.now?.[0]) say('Для звука выберите трек из каталога и обновите приложение у ведущего');
+      return;
+    }
+    if (loaded===id && !activePlayer.error) {mirrorQueue();align();return;}
+    if (loading || Date.now()<retryAt) return;
+    const current=++generation;
+    loading=id;
+    try {
+      const [t,stream]=await Promise.all([resolveTrack(id),fetchTrackStream(id,!!activePlayer.error)]);
+      if (current!==generation) return;
+      if (!stream?.streamUrl) throw Error();
+      const cover=FckCatalog.image(t.coverUri)||PLACEHOLDER_COVER;
+      localTrack=t;
+      mirrorQueue();
+      updateTrackUI({id,title:t.title,artist:t.artists,cover,explicit:t.explicit,track:t,artistId:getTrackArtistId(t)});
+      applyResolvedAudioSource(id,stream);
+      if (activePlayer.error) retryAt=Date.now()+3000;
+      activePlayer.src=stream.streamUrl;
+      activePlayer.addEventListener('loadedmetadata',()=>{if(current===generation) align();},{once:true});
+      activePlayer.load();
+      loaded=id;
+      align();
+    } catch (_) {
+      if (current!==generation) return;
+      retryAt=Date.now()+5000;
+      say('Трек недоступен на этом устройстве. Проверьте интернет и аккаунт.');
+    } finally {if (current===generation) loading='';}
+  }
+
+  window.jamControl=cmd=>{
+    if (mode!=='guest') return false;
+    if (cmd==='noisy' || cmd==='stop') {disconnected=true;activePlayer.pause();return true;}
+    if (cmd==='output_connected') {disconnected=false;align();return true;}
+    if (cmd==='play_pause') cmd=disconnected || !target?.playing?'play':'pause';
+    if (cmd==='play') disconnected=false;
+    if (!/^(play|pause|prev|next|seek:[0-9]{1,9}|select:[1-9][0-9]{0,15})$/.test(cmd)) return false;
+    send(cmd);
+    return true;
+  };
+
   function apply(command, localTrack) {
     if (mode!=='host') return;
+    if (/^seek:[0-9]{1,9}$/.test(command)) {
+      window.handleMediaSeek(Number(command.slice(5)));
+      publish();return;
+    }
+    if (/^select:[1-9][0-9]{0,15}$/.test(command)) {
+      const session=epoch;
+      if (waiting>=8) return;
+      waiting++;
+      work=work.then(async()=>{
+        if (session!==epoch) return;
+        const t=await resolveTrack(command.slice(7));
+        if (session!==epoch) return;
+        const index=state.queue.findIndex((item,i)=>i>state.queueIndex && trackId(item)===trackId(t));
+        if (index<0) state.queue.splice(state.queueIndex+1,0,t);
+        state.queueIndex=index<0?state.queueIndex+1:index;
+        playQueueTrack(t);
+      }).catch(()=>{if(session===epoch) say('Трек недоступен у ведущего');}).finally(()=>{waiting--;});
+      return;
+    }
     const match=/^add:([1-9][0-9]{0,15}):([a-z0-9]{6,24})$/.exec(command);
     if (match) {
       if (waiting>=8) {say('Слишком много запросов. Повторите позже');return;}
@@ -236,20 +354,17 @@
       $('status').textContent='Вы ведущий · ждём гостей';
       $('invite').textContent=value;
       layout();publish();
-      ticker=setInterval(publish,1500);
+      ticker=setInterval(publish,250);
     } else if (type==='count' && mode==='host') {
       $('status').textContent=value?'Гости · '+value:'Вы ведущий · ждём гостей';
     } else if (type==='guest' && (mode==='joining'||mode==='guest')) {
       if (mode==='joining') {
-        // Silence the guest's own player, including a pending playback attempt.
         window.handleMediaAction('pause');
-        priorMute=[playerA.muted,playerB.muted];
-        playerA.muted=playerB.muted=true;
         mode='guest';
-        $('status').textContent='Вы гость · звук у ведущего';
+        $('status').textContent='Вы гость · музыка играет на всех устройствах';
         layout();
       }
-      try {display(JSON.parse(value));} catch (_) {say('Не удалось прочитать очередь');}
+      try {const data=JSON.parse(value);display(data);follow(data).catch(()=>say('Ошибка синхронизации'));} catch (_) {say('Не удалось прочитать очередь');}
     } else if (type==='command') apply(value);
     else if (type==='uncertain') say('Проверьте очередь. Ответ ведущего не получен.');
   };

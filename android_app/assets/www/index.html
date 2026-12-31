@@ -690,7 +690,7 @@
 
     <dialog id="jam" aria-labelledby="jam-title">
       <header><h2 id="jam-title">Джем</h2><button id="jam-hide" aria-label="Свернуть">×</button></header>
-      <p id="jam-status" role="status">Подключитесь к одной сети Wi-Fi. Звук будет только у ведущего.</p>
+      <p id="jam-status" role="status">Подключитесь к одной сети Wi-Fi. Музыка играет на каждом устройстве.</p>
       <div id="jam-start">
         <button class="accent" id="jam-create">Начать джем</button>
         <small>Любой в этой сети сможет войти и управлять музыкой. Запускайте джем только в доверенной сети.</small>
@@ -702,6 +702,7 @@
         <section id="jam-playing">
           <small>Сейчас играет</small>
           <strong id="jam-track"></strong><span id="jam-artist"></span>
+          <input id="jam-position" aria-label="Перемотка" type="range" min="0" max="1" value="0" style="width:100%">
           <div class="jam-row">
             <button data-command="prev">Назад</button>
             <button id="jam-toggle" class="accent" data-command="play">Играть</button>

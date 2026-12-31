@@ -1005,6 +1005,7 @@ async function safeStartPlayback(player, reqId) {
 }
 
 async function preloadNextTrack() {
+  if (window.isLibertyJamGuest?.()) return;
   if (state.mediaStopped) return;
   const reqAtStart = playbackRequestId;
   const targetPlayer = preloadPlayer;
@@ -1292,6 +1293,7 @@ function pickNextShuffleIndex() {
 
 let isNavigating = false;
 async function playNext(isUserSkip = true) {
+  if (window.isLibertyJamGuest?.()) { if (isUserSkip) window.jamControl('next'); return; }
   resetCrossfadeState();
   if (isNavigating) return;
   isNavigating = true;
@@ -1363,6 +1365,7 @@ async function playNext(isUserSkip = true) {
 }
 
 async function playPrev(forcePrevious = false) {
+  if (window.jamControl?.('prev')) return;
   resetCrossfadeState();
   if (isNavigating) return;
   isNavigating = true;
@@ -1469,6 +1472,7 @@ function applyResolvedAudioSource(id, data) {
 let playbackRequestId = 0;
 
 function playQueueTrack(track) {
+  if (window.isLibertyJamGuest?.()) { window.jamControl('select:'+track?.id); return; }
   if (!track) return;
   
   let artist = 'Unknown';
@@ -1583,6 +1587,7 @@ if (queuePanel) {
 }
 
 async function playTrack(id, title, artist, cover, explicit, isLiberty, artistId, rawTrack) {
+  if (window.isLibertyJamGuest?.()) { window.jamControl('select:'+id); return; }
   clearNoisyAutoResume();
   resetCrossfadeState();
   if (preloadTimer) { clearTimeout(preloadTimer); preloadTimer = null; }
@@ -1711,6 +1716,7 @@ function setupMediaSession() {
   if (!('mediaSession' in navigator)) return;
   try {
     navigator.mediaSession.setActionHandler('play', () => {
+  if (window.jamControl?.('play')) return;
       clearNoisyAutoResume();
       activePlayer.play();
     });
@@ -1725,6 +1731,7 @@ function setupMediaSession() {
     });
     navigator.mediaSession.setActionHandler('seekto', (details) => {
       if (details.seekTime !== undefined && activePlayer.duration) {
+  if (window.jamControl?.('seek:'+Math.round(details.seekTime*1000))) return;
         activePlayer.currentTime = details.seekTime;
         // Re-base the listening-time sampler. recordListeningProgress() measures
         // `currentTime - lastAudioSampleTime` each frame; after a jump from 0:10
@@ -1738,12 +1745,14 @@ function setupMediaSession() {
     });
     navigator.mediaSession.setActionHandler('seekforward', (details) => {
       const skip = details.seekOffset || 10;
+  if (window.jamControl?.('seek:'+Math.round((activePlayer.currentTime+skip)*1000))) return;
       activePlayer.currentTime = Math.min((activePlayer.currentTime || 0) + skip, activePlayer.duration || 0);
       lastAudioSampleTime = activePlayer.currentTime;
       updateMediaSessionPosition();
     });
     navigator.mediaSession.setActionHandler('seekbackward', (details) => {
       const skip = details.seekOffset || 10;
+  if (window.jamControl?.('seek:'+Math.max(0,Math.round((activePlayer.currentTime-skip)*1000)))) return;
       activePlayer.currentTime = Math.max((activePlayer.currentTime || 0) - skip, 0);
       lastAudioSampleTime = activePlayer.currentTime;
       updateMediaSessionPosition();
@@ -1914,6 +1923,7 @@ function syncNativeMedia(title, artist, isPlaying, positionMs, durationMs, cover
 }
 
 window.handleMediaAction = function(action) {
+  if (window.jamControl?.(action)) return;
   if (typeof action === 'string' && action.startsWith('queue:')) return chooseCarTrack(Number(action.slice(6)));
   if (typeof action === 'string' && action.startsWith('search:')) return playFromCar(action.slice(7));
   if (typeof action === 'string' && (action.startsWith('dislike:') || action.startsWith('undislike:'))) {
@@ -1987,6 +1997,7 @@ window.handleMediaAction = function(action) {
 
 window.handleMediaSeek = function(posMs) {
   console.log("Native media seek to:", posMs);
+  if (window.jamControl?.('seek:'+Math.max(0,Math.round(posMs)))) return;
   const sec = posMs / 1000;
   if (activePlayer && activePlayer.duration && !isNaN(activePlayer.duration)) {
     activePlayer.currentTime = Math.min(Math.max(sec, 0), activePlayer.duration);
@@ -2596,7 +2607,7 @@ function updatePlayButtons() {
 // Audio Events for Both Dual Players
 function bindAudioPlayerEvents(player) {
   player.addEventListener('play', (e) => {
-    if (window.isLibertyJamGuest?.()) { e.target.pause(); return; }
+
     if (e.target !== activePlayer) return;
     state.mediaStopped = false;
     state.isPlaying = true;
@@ -2627,7 +2638,7 @@ function bindAudioPlayerEvents(player) {
   player.addEventListener('timeupdate', (e) => {
     if (e.target !== activePlayer) return;
     if (typeof recordListeningProgress === 'function') recordListeningProgress();
-    checkAndTriggerCrossfade();
+    if (!window.isLibertyJamGuest?.()) checkAndTriggerCrossfade();
     updateProgress();
     const now = Date.now();
     if (now - lastMediaSessionProgressUpdate >= 1000) {
@@ -2642,6 +2653,7 @@ function bindAudioPlayerEvents(player) {
   });
   player.addEventListener('ended', (e) => {
     if (e.target !== activePlayer) return;
+  if (window.isLibertyJamGuest?.()) return;
     if (isCrossfading) {
       if (activeCrossfade && activeCrossfade.outgoingPlayer === e.target) {
         finishCrossfade(activeCrossfade.outgoingPlayer, activeCrossfade.incomingPlayer, activeCrossfade.nextTrackInfo);
@@ -2677,6 +2689,7 @@ function bindAudioPlayerEvents(player) {
   // the stream once (forcing a fresh signed URL), and if that fails too, say so
   // and move on rather than sitting dead.
   player.addEventListener('error', () => {
+  if (window.isLibertyJamGuest?.()) return;
     if (player !== activePlayer) return;
     if (isCrossfading) return;
     const track = state.currentTrack;
@@ -2799,6 +2812,7 @@ if (dom.progressSlider) {
     state.isDraggingSlider = false;
     const duration = activePlayer?.duration;
     if (duration && !isNaN(duration)) {
+  if (window.jamControl?.('seek:'+Math.round(e.target.value*duration*10))) return;
       activePlayer.currentTime = (e.target.value / 100) * duration;
       lastAudioSampleTime = activePlayer.currentTime;
       syncNativeMedia(state.currentTrack?.title, state.currentTrack?.artist, state.isPlaying, (activePlayer.currentTime || 0) * 1000, duration * 1000, state.currentTrack?.cover);
@@ -3196,6 +3210,7 @@ async function startTrackVibe(seedTrack) {
 // UI Play Toggles
 function handlePlayToggle(e) {
   if (e && e.stopPropagation) e.stopPropagation();
+  if (window.jamControl?.('play_pause')) return;
   if (!state.currentTrack) return;
   clearNoisyAutoResume();
   if (state.isPlaying) {

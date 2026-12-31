@@ -256,7 +256,7 @@ public final class JamRoom implements Closeable {
                     listener.event("guest",result);
                     failures=0;
                     Thread.sleep(210);
-                    cmd=commands.poll(1100,TimeUnit.MILLISECONDS);
+                    cmd=commands.poll(260,TimeUnit.MILLISECONDS);
                     if (cmd==null) cmd="";
                 } catch (InterruptedException stopped) {return;}
                 catch (Exception failure) {
