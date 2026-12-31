@@ -124,9 +124,10 @@ jobs:
           emulator -list-avds
           adb start-server
           sudo chown "$USER" /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 > /tmp/emu.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd smoke -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -feature -Vulkan -cores 2 > /tmp/emu.log 2>&1 &
           emupid=$!
-          trap 'adb emu kill || true' EXIT
+          trap 'result=$?; if (( result != 0 )); then tail -80 /tmp/emu.log; fi; timeout 5s adb emu kill || true' EXIT
+          adb() { timeout 75s "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 "$@"; }
           for i in {1..120}; do
             kill -0 "$emupid" || { tail -50 /tmp/emu.log; exit 1; }
             if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then break; fi
