@@ -122,11 +122,12 @@ jobs:
           avd=$(find "$HOME" -name smoke.ini -print -quit 2>/dev/null || true)
           if [[ -n "$avd" ]]; then export ANDROID_AVD_HOME="$(dirname "$avd")"; fi
           emulator -list-avds
+          ulimit -c 0
           adb start-server
           sudo chown "$USER" /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -avd smoke -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -feature -Vulkan -cores 2 > /tmp/emu.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd smoke -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu off -feature -Vulkan -cores 2 > /tmp/emu.log 2>&1 &
           emupid=$!
-          trap 'result=$?; if (( result != 0 )); then tail -80 /tmp/emu.log; fi; timeout 5s adb emu kill || true' EXIT
+          trap 'result=$?; if (( result != 0 )); then tail -80 /tmp/emu.log; tail -50 /tmp/launch.log || true; fi; timeout 5s adb emu kill || true' EXIT
           adb() { timeout 75s "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 "$@"; }
           for i in {1..120}; do
             kill -0 "$emupid" || { tail -50 /tmp/emu.log; exit 1; }
@@ -158,6 +159,7 @@ jobs:
           adb install --no-incremental -r -g YM-Liberty-Auto.apk
           adb shell dumpsys package com.ymliberty.app | grep -F "versionCode=$VERSION_CODE "
           adb logcat -c
+          adb logcat -v brief AndroidRuntime:E chromium:E ActivityTaskManager:I "*:S" > /tmp/launch.log 2>&1 &
           adb shell am start -W -n com.ymliberty.app/.MainActivity
           sleep 10
           adb logcat -d -b crash | tail -100
