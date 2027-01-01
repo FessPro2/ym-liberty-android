@@ -65,6 +65,7 @@ vm.runInNewContext([
   state.currentTrack=null;await send('play');assert.equal(wave,1);
   await send('search:test');assert.equal(selected.id,9);
   await testFlac();
+  await testLikeCache();
   console.log('Player regression tests passed');
 })().catch(err=>{console.error(err); process.exitCode=1});
 
@@ -97,4 +98,31 @@ async function testFlac(){
   quality='320';await context.fetchTrackStream(8);
   assert.deepEqual(calls.at(-1),['8','320']);
   console.log('FLAC local, missing file, shared request, buffer and guest tests passed');
+}
+
+async function testLikeCache(){
+  const downloads=[],requests=[];
+  let enabled='0',saved='[]';
+  const context=vm.createContext({
+    URL,console,state:{token:'account',tracks:[{id:2,title:'Title',artists:'Artist'}],likedTrackIds:new Set(['2'])},
+    localStorage:{getItem:k=>k==='lp_cacheLikes'?enabled:k==='ym_audio_quality'?'1000':saved},
+    playbackQuality:()=> '1000',window:{AndroidBridge:{downloadTrack(...args){downloads.push(args);return true},getDownloadedTrackUrl:()=> 'file:ok'}},
+    YandexClient:{async getDownloadInfo(id,token,q){requests.push(q);return {url:'https://mock.invalid/file',codec:'flac'}}},
+    PLACEHOLDER_COVER:'-',FckCatalog:{image:()=>''},ylog:noop,ylogError:noop,getTrackAlbum:noop,getTrackArtistId:noop,
+    showToast:msg=>assert.fail(msg)
+  });
+  vm.runInContext(section('async function cacheConfirmedLike','function setDownloadButtonsProgress')+
+    section('function buildDownloadFileName','async function downloadTrackToDevice'),context);
+  const save=()=>context.cacheConfirmedLike('2','account');
+  await save();assert.equal(requests.length,0);
+  enabled='1';await context.cacheConfirmedLike('2','different');assert.equal(requests.length,0);
+  saved=JSON.stringify([{id:2,toCache:true,codec:'flac',fileName:'ok.flac'}]);
+  await save();assert.equal(requests.length,0);
+  saved='[]';const pending=save();context.state.likedTrackIds.clear();await pending;
+  assert.equal(downloads.length,0);
+  context.state.likedTrackIds.add('2');await Promise.all([save(),save()]);
+  assert.deepEqual(requests,['lossless','lossless']);
+  assert.equal(downloads.length,1);assert.equal(downloads[0][3],true);
+  assert.match(downloads[0][1],/\[cache\]\.flac$/);
+  console.log('Like cache opt-in, cancellation, FLAC and duplicate prevention passed');
 }

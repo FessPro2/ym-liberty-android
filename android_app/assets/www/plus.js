@@ -7,6 +7,9 @@
   const set=(k,v)=>localStorage.setItem('lp_'+k,String(v));
   const checked=k=>get(k)==='1';
   const fields={};
+  const cacheLikes=document.getElementById('lp_cacheLikes');
+  cacheLikes.checked=checked('cacheLikes');
+  cacheLikes.onchange=()=>set('cacheLikes',Number(cacheLikes.checked));
   // A hosted WebView may lack an Activity window for native select popups.
   const sheet=document.createElement('dialog');
   sheet.id='lp-picker';sheet.setAttribute('aria-labelledby','lp-picker-title');

@@ -871,7 +871,7 @@ function downloadedFlac(id){
       for(const row of JSON.parse(raw)){
         if(!row?.fileName||seen.has(row.fileName))continue;
         seen.add(row.fileName);
-        if(!row.toCache && ['flac','flac-mp4'].includes(row.codec) && !files.has(String(row.id)))files.set(String(row.id),row);
+        if(['flac','flac-mp4'].includes(row.codec) && !files.has(String(row.id)))files.set(String(row.id),row);
       }
       flacFiles=files;flacRegistry=raw;
     }
@@ -2626,6 +2626,7 @@ if (dom.btnLike) {
     if (event.target?.classList?.contains('player-glyph')) dom.btnLike.classList.remove('like-feedback');
   });
   dom.btnLike.addEventListener('click', async (e) => {
+    const likeAccount=state.token;
     e.stopPropagation();
     if (!state.currentTrack || !state.currentTrack.id || !state.token) return;
     
@@ -2669,7 +2670,10 @@ if (dom.btnLike) {
       if (res && res.success === false) {
         throw new Error('Like rejected by API');
       }
-      if (!isLiked) state.ratings?.ids?.delete(trackId);
+      if (!isLiked) {
+        state.ratings?.ids?.delete(trackId);
+        cacheConfirmedLike(trackId,likeAccount);
+      }
     } catch (e) {
       console.error('Like failed', e);
       // Only roll back this track. The user may already be on another song.
@@ -4816,8 +4820,22 @@ function downloadStorageKey(fileName) {
   return `ym_downloaded:${fileName}`;
 }
 
+async function cacheConfirmedLike(trackId,account){
+  try{
+    if(!account || account!==state.token || localStorage.getItem('lp_cacheLikes')!=='1' ||
+       !state.likedTrackIds.has(String(trackId)))return;
+    const track=state.tracks.find(t=>String(t.id)===String(trackId));
+    if(!track || !window.AndroidBridge?.downloadTrack)return;
+    const quality=playbackQuality()==='1000'?'lossless':'nq';
+    const artist=typeof track.artists==='string'?track.artists:formatArtistName(track.artists||track.artist||'');
+    if(!await enqueueTrackDownload(track,artist,String(trackId),true,quality,account)){
+      showToast('Лайк сохранён. Не удалось загрузить трек в кэш.');
+    }
+  }catch(_){showToast('Лайк сохранён. Не удалось загрузить трек в кэш.');}
+}
+
 function downloadVariantKey(trackId, toCache, quality = '') {
-  return `${String(trackId)}:${toCache ? 'cache' : 'library'}:${toCache ? 'nq' : (quality || 'lossless')}`;
+  return `${String(trackId)}:${toCache ? 'cache' : 'library'}:${quality || (toCache ? 'nq' : 'lossless')}`;
 }
 
 const DOWNLOADED_TRACKS_KEY = 'ym_downloaded_tracks_v1';
@@ -4845,7 +4863,9 @@ function hasDownloadedVariant(trackId, toCache, quality) {
   const extension = quality === 'lossless' ? '.flac' : '.mp3';
   return getDownloadedTrackRegistry().some(item =>
     String(item.id) === String(trackId) && Boolean(item.toCache) === Boolean(toCache) &&
-    (toCache || item.quality === quality || (!item.quality && String(item.fileName || '').toLowerCase().endsWith(extension)))
+    (toCache ? (quality!=='lossless' || ['flac','flac-mp4'].includes(item.codec)) :
+      item.quality === quality || (!item.quality && String(item.fileName || '').toLowerCase().endsWith(extension))) &&
+    (!toCache || !window.AndroidBridge?.getDownloadedTrackUrl || Boolean(window.AndroidBridge.getDownloadedTrackUrl(item.fileName)))
   );
 }
 
@@ -4913,11 +4933,11 @@ function detectAudioFormat(streamUrl) {
 // Resolve one track's stream URL and hand it to DownloadManager. Deliberately
 // silent so the batch path can enqueue a whole library without a toast per
 // track; downloadTrackToDevice() wraps this with user-facing feedback.
-async function enqueueTrackDownload(track, artistName, trackId, toCache, qualityOverride) {
+async function enqueueTrackDownload(track, artistName, trackId, toCache, qualityOverride, likeAccount=null) {
   if (!trackId || !state.token) return false;
   if (!(window.AndroidBridge && typeof window.AndroidBridge.downloadTrack === 'function')) return false;
   const preferred=Number(localStorage.getItem('ym_audio_quality')||320);
-  const downloadQuality = toCache ? 'nq' : (qualityOverride || (preferred===1000?'lossless':preferred>=320?'hq':preferred>=192?'nq':'lq'));
+  const downloadQuality = toCache ? (qualityOverride || 'nq') : (qualityOverride || (preferred===1000?'lossless':preferred>=320?'hq':preferred>=192?'nq':'lq'));
   if (hasDownloadedVariant(trackId, toCache, downloadQuality)) return true;
   const activeKey = downloadVariantKey(trackId, toCache, downloadQuality);
   if (activeDownloadIds.has(activeKey)) return true;
@@ -4944,6 +4964,10 @@ async function enqueueTrackDownload(track, artistName, trackId, toCache, quality
     return false;
   }
 
+  if(likeAccount && (state.token!==likeAccount || localStorage.getItem('lp_cacheLikes')!=='1' || !state.likedTrackIds.has(String(trackId)))){
+    activeDownloadIds.delete(activeKey);
+    return true;
+  }
   if (!streamUrl) {
     activeDownloadIds.delete(activeKey);
     ylogError('DOWNLOAD', `empty stream URL track=${trackId}`);
@@ -5279,6 +5303,7 @@ function openActionSheet(track) {
       if (state.ratings) state.ratings.version = (state.ratings.version || 0) + 1;
       asBtnLike.disabled = true;
       closeActionSheet();
+      const likeAccount=state.token;
       const wasLiked = state.likedTrackIds.has(trackId);
       const applyUI = (liked) => {
         if (state.likedTrackIds) {
@@ -5306,6 +5331,7 @@ function openActionSheet(track) {
           showToast('Не удалось изменить коллекцию', 'bi-exclamation-circle');
         } else if (!wasLiked) {
           state.ratings?.ids?.delete(trackId);
+          cacheConfirmedLike(trackId,likeAccount);
         }
       } catch (e) {
         console.error(e);

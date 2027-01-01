@@ -92,6 +92,10 @@ const root='android_app/assets/www/';
   for(const name of ['car-library.js','plus.js'])await page.addScriptTag({content:fs.readFileSync(root+name,'utf8')});
   await show();
   await page.setViewportSize({width:360,height:720});
+  const likes=page.locator('#lp_cacheLikes');
+  assert.equal(await likes.isChecked(),false);
+  await page.locator('#lp_cacheLikes + .slider').tap({timeout:4000});
+  assert.equal(await page.evaluate(()=>localStorage.getItem('lp_cacheLikes')),'1');
   const pick=async(id,value)=>{
     const field=page.locator('#'+id);
     await field.tap({timeout:4000});
