@@ -231,7 +231,7 @@
   window.publishLibertyJam=publish;
 
   const nearby=new Map();
-  let bt=false, selected='', retryTimer, recovering=false, wifiHost='', btHost='', wifiDown=false, btDown=false;
+  let bt=false, selected='', retryTimer, rescan, recovering=false, wifiHost='', btHost='', wifiDown=false, btDown=false;
   const hostTitle=()=>wifiHost && btHost?'Wi-Fi + '+btHost:btHost||wifiHost;
   window.carJam=action=>{
     const [,op,id]=action.split(':');
@@ -273,6 +273,14 @@
     item.label.textContent=best.title+' · '+suffix;
     return best;
   }
+  function recoverRoom(){
+    recovering=true;
+    $('status').textContent='Ищем тот же джем по Wi-Fi и Bluetooth…';
+    retryTimer=setTimeout(()=>leave('Не удалось восстановить связь с ведущим.'),15000);
+    const search=()=>{if(recovering){bridge.leave();bridge.discover();}};
+    rescan=setInterval(search,5000);
+    search();
+  }
   function found(value){
     const [invite,ip,...model]=value.split(' ');
     const ble=/^BT-([A-F0-9]{4})-[0-9]{3}$/.exec(invite);
@@ -281,7 +289,8 @@
     if(!ble && tag)model.pop();
     const key=tag||ip;
     if(recovering){
-      if(key===selected && (ble||bt)){
+      if(key===selected){
+        clearInterval(rescan);
         recovering=false;clearTimeout(retryTimer);bt=!!ble;
         if(bt)bridge.radio(invite);else bridge.start(invite);
       }
@@ -321,7 +330,7 @@
 
   function leave(msg, restart=true) {
     stopScan();
-    clearTimeout(retryTimer);recovering=false;bt=false;selected=wifiHost=btHost='';wifiDown=btDown=false;
+    clearInterval(rescan);clearTimeout(retryTimer);recovering=false;bt=false;selected=wifiHost=btHost='';wifiDown=btDown=false;
     ++epoch; ++searchId;
     profiles.clear();rights.clear();credits=new WeakMap();votes=new WeakMap();
     clearInterval(watch);watch=null;$('link').textContent='';$('people').replaceChildren();delete $('people').dataset.names;
@@ -441,7 +450,7 @@
     if (mode!=='guest') return false;
     if (['noisy','stop','output_connected'].includes(cmd)) return true;
     if (cmd==='play_pause') cmd=target?.playing?'pause':'play';
-    if (!/^(play|pause|prev|next|seek:[0-9]{1,9}|select:[1-9][0-9]{0,15})$/.test(cmd)) return false;
+    if (!/^(play|pause|prev|next|wave|seek:[0-9]{1,9}|select:[1-9][0-9]{0,15})$/.test(cmd)) return false;
     send(cmd);
     return true;
   };
@@ -453,6 +462,7 @@
       if(role==='view' || (role==='add' && !/^(add|vote):/.test(command)) ||
          (role!=='edit' && /^(del|move|up):/.test(command)))return;
     }
+    if(command==='wave')return startVibe(true);
     if(/^(del|move|vote):/.test(command))return edit(command,who);
     const move=/^up:([1-9]|[12][0-9]):([1-9][0-9]{0,15})$/.exec(command);
     if(move){
@@ -517,9 +527,9 @@
       return;
     }
     if(type==='btError' && value==='guest' && mode==='guest' && bt && bridge.watchWifi && !recovering){
-      recovering=true;retryTimer=setTimeout(()=>leave('Ведущий недоступен.'),15000);
-      bridge.discover();return;
+      recoverRoom();return;
     }
+    if(recovering && (type==='btError'||type==='scanError'))return;
     if(recovering && type==='found'){found(value);return;}
     if(type==='btError'){
       const message=({off:'Включите Bluetooth и нажмите «Обновить».',version:'Bluetooth доступен с Android 10. Поиск по Wi-Fi продолжится.',
@@ -573,10 +583,12 @@
         leave('Нет доступной связи. Проверьте Wi-Fi, Bluetooth и разрешения.',false);return;
       }
       if(!bt && !recovering && /^[A-F0-9]{4}$/.test(selected)){
-        recovering=true;
-        $('status').textContent='Wi-Fi недоступен. Ищем тот же джем по Bluetooth…';
-        retryTimer=setTimeout(()=>leave('Не удалось восстановить связь с ведущим.'),9000);
-        bridge.radio('scan');return;
+        if(mode==='joining'){
+          recovering=true;
+          retryTimer=setTimeout(()=>leave('Ведущий недоступен.'),9000);
+          bridge.radio('scan');return;
+        }
+        recoverRoom();return;
       }
       leave('Ведущий недоступен. Проверьте соединение.');return;
     }

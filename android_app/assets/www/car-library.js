@@ -65,13 +65,13 @@
     if(key==='connected')return connect();
     if(key.startsWith('lib:'))return buildPage(key);
     if(key==='car:refresh'){refresh();if(state.token)fetchLibrary(state.token);return;}
-    if(key==='car:wave')return startVibe(true);
+    if(key==='car:wave')return window.isLibertyJamGuest?.()?window.jamControl('wave'):startVibe(true);
     const [,action,version,group,index]=key.split(':');
     if(action!=='track'||Number(version)!==epoch)return;
     const queue=lists.get(group),track=queue?.[Number(index)];
     if(!track)return;
-    if(group==='offline')return playDownloadedTrack(track.id,track.fileName);
     if(window.isLibertyJamGuest?.())return window.jamControl('select:'+track.id);
+    if(group==='offline')return playDownloadedTrack(track.id,track.fileName);
     state.queueMode='queue';state.queue=queue.slice();state.queueIndex=Number(index);
     state.nextShuffleIndex=null;
     updatePlaybackContextHeader('ANDROID AUTO',({liked:'Мне нравится',recent:'Недавно слушали'})[group]||'Плейлист');

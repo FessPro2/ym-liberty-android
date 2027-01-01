@@ -173,5 +173,21 @@ await p.evaluate(()=>{
   carJam('jam:start');
 });
 assert.equal(await p.locator('#jam-live').isVisible(),true);
+await p.evaluate(()=>{
+  carJam('jam:end');
+  LibertyJam.watchWifi=()=>{};
+  LibertyJam.discover=()=>{
+    ymJamEvent('btError','off');
+    ymJamEvent('found','YM1-'+'a'.repeat(27)+' 192.168.1.5 Phone #A1B2');
+  };
+  LibertyJam.start=code=>{actions.push(code);ymJamEvent('guest',JSON.stringify({id:'458',position:1,duration:32000,playing:true,now:['Song','Artist'],queue:[]}))};
+  LibertyJam.discover();
+});
+await p.click('#jam-rooms button');
+assert.deepEqual(await p.evaluate(()=>{
+  const n=actions.length;
+  ymJamEvent('error','network');
+  return [actions.length-n,isLibertyJamGuest(),playerA.muted,playerB.muted,streams];
+}),[1,true,true,true,0]);
 assert.deepEqual(errors,[]);console.log('Jam UI tests passed')
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

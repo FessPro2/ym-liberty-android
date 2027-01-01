@@ -100,6 +100,22 @@ const root='android_app/assets/www/';
   assert.ok(!(await page.evaluate(()=>backup)).includes('private'));
   await page.evaluate(()=>{plusEvent('history',JSON.stringify([{name:'Release',body:'<script>test</script>'}]))});
   assert.equal(await page.locator('#lp-history script').count(),0);
+  assert.deepEqual(await page.evaluate(async()=>{
+    window.isLibertyJamGuest=()=>true;
+    const commands=[];
+    window.jamControl=c=>commands.push(c);
+    await libCar('lib:offline');await libCar(catalog[0][0]);await libCar('car:wave');
+    if(lpRecover(playerA,10))throw Error('Guest recovery');
+    window.isLibertyJamGuest=()=>false;
+    return commands;
+  }),['select:2','wave']);
+  await page.evaluate(()=>{
+    Object.assign(window,{lastAudioSampleTime:0,fetchTrackStream:async()=>({streamUrl:'mock'})});
+    Object.assign(playerA,{load(){},play:async()=>{}});
+    if(!lpRecover(playerA,12))throw Error('Recovery');
+    window.dispatchEvent(new Event('online'));
+  });
+  await page.waitForFunction(()=>lastAudioSampleTime===12,null,{timeout:3000});
   const spectrum=page.locator('#track-spectrum');
   await page.evaluate(()=>window.noise());
   await page.waitForFunction(()=>!document.querySelector('#track-spectrum').hidden,{},{timeout:5000});
