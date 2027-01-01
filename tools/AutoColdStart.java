@@ -33,6 +33,8 @@ public final class AutoColdStart extends Instrumentation {
             if (items.isEmpty()) throw new AssertionError("Empty catalog");
             MediaBrowser.MediaItem item = items.get(0);
             if ("root".equals(parent) && item.isBrowsable()) {
+                if(items.size()<2 || !"jam".equals(items.get(1).getMediaId()) || !items.get(1).isBrowsable())
+                    throw new AssertionError("Missing Jam menu");
                 browser.subscribe(item.getMediaId(), this);
                 return;
             }

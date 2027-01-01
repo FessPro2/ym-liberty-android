@@ -690,13 +690,15 @@
 
     <dialog id="jam" aria-labelledby="jam-title">
       <header><h2 id="jam-title"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.3"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6"/></svg> Джем</h2><button id="jam-hide" aria-label="Свернуть"><svg aria-hidden="true" width="30" height="30"><use href="player-icons.svg#down"></use></svg></button></header>
-      <p id="jam-status" role="status">Подключитесь к одной сети Wi-Fi. Звук только у ведущего.</p>
+      <p id="jam-status" role="status">Звук только у ведущего. Выберите способ связи.</p>
       <div id="jam-start">
+        <div id="jam-radios"><button id="jam-wifi" aria-pressed="true">Wi-Fi</button><button id="jam-bt" aria-pressed="false">Bluetooth</button></div>
         <h3>Слушайте вместе</h3><button class="accent" id="jam-create">Начать джем</button>
-        <small>Любой в этой сети сможет войти и управлять музыкой. Запускайте джем только в доверенной сети.</small>
+        <small id="jam-hint">Любой в этой сети сможет войти и управлять музыкой. Запускайте джем только в доверенной сети.</small>
         <div class="jam-row"><span id="jam-searching" role="status"></span><button id="jam-refresh">Обновить</button></div>
         <div id="jam-rooms"></div>
       </div>
+      <div id="jam-requests" aria-live="polite"></div>
       <details id="jam-invite" hidden><summary id="jam-members">Участники</summary><div id="jam-devices"></div></details>
       <div id="jam-live" hidden>
         <section id="jam-playing">

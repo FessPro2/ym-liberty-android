@@ -47,13 +47,30 @@ public final class AutoSession {
         app = null;
     }
 
-    public static List<MediaItem> children(String parent) {
+    private static java.lang.ref.WeakReference<android.service.media.MediaBrowserService> browser=new java.lang.ref.WeakReference<>(null);
+    static void refreshJam(){
+        android.service.media.MediaBrowserService service=browser.get();
+        if(service!=null)service.notifyChildrenChanged("jam");
+    }
+    public static List<MediaItem> children(android.service.media.MediaBrowserService service,String parent) {
+        browser=new java.lang.ref.WeakReference<>(service);
+        if("jam".equals(parent)){
+            List<MediaItem> list=new java.util.ArrayList<>();
+            JamBridge b=JamBridge.instance();
+            if(b!=null)for(java.util.Map.Entry<String,String> item:b.carItems().entrySet())
+                list.add(new MediaItem(new MediaDescription.Builder().setMediaId(item.getKey())
+                    .setTitle(item.getValue()).build(),MediaItem.FLAG_PLAYABLE));
+            return list;
+        }
         boolean root = "root".equals(parent);
         if (!root && !"music".equals(parent)) return Collections.emptyList();
         MediaDescription item = new MediaDescription.Builder()
             .setMediaId(root ? "music" : "resume")
             .setTitle(root ? "Музыка" : "Продолжить воспроизведение")
             .setSubtitle("Последний трек или Моя волна").build();
-        return Collections.singletonList(new MediaItem(item, root ? MediaItem.FLAG_BROWSABLE : MediaItem.FLAG_PLAYABLE));
+        if(!root)return Collections.singletonList(new MediaItem(item,MediaItem.FLAG_PLAYABLE));
+        return java.util.Arrays.asList(new MediaItem(item,MediaItem.FLAG_BROWSABLE),
+            new MediaItem(new MediaDescription.Builder().setMediaId("jam").setTitle("Джем")
+                .setSubtitle("Wi-Fi или Bluetooth").build(),MediaItem.FLAG_BROWSABLE));
     }
 }

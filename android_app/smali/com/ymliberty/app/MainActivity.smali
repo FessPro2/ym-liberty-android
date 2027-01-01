@@ -115,6 +115,7 @@
     sput-object p0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
 
     invoke-static {p0}, Lcom/ymliberty/app/FckNative;->attach(Landroid/app/Activity;)V
+    invoke-static {p0}, Lcom/ymliberty/app/JamBridge;->attach(Landroid/app/Activity;)V
 
     # Open the persistent log file as early as possible so a failure during
     # startup is recorded. Logs go to
@@ -304,6 +305,7 @@
 
     sput-object v0, Lcom/ymliberty/app/MainActivity;->sInstance:Lcom/ymliberty/app/MainActivity;
     invoke-static {v0}, Lcom/ymliberty/app/FckNative;->attach(Landroid/app/Activity;)V
+    invoke-static {v0}, Lcom/ymliberty/app/JamBridge;->attach(Landroid/app/Activity;)V
 
     iget-object v0, p0, Lcom/ymliberty/app/MainActivity;->mWebView:Landroid/webkit/WebView;
 
@@ -449,4 +451,11 @@
     :stale
     const/4 v0, 0x0
     return v0
+.end method
+
+.method public onRequestPermissionsResult(I[Ljava/lang/String;[I)V
+    .locals 0
+    invoke-super {p0, p1, p2, p3}, Landroid/app/Activity;->onRequestPermissionsResult(I[Ljava/lang/String;[I)V
+    invoke-static {p1}, Lcom/ymliberty/app/JamBridge;->permissionResult(I)V
+    return-void
 .end method

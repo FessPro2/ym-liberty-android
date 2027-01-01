@@ -103,5 +103,39 @@ assert.deepEqual(await p.evaluate(()=>{
   lines[1].click();
   return [...result,activePlayer.currentTime];
 }),[12.375,1,true,0,0,0]);
+await p.evaluate(()=>{
+  window.actions=[];
+  Object.assign(LibertyJam,{
+    radio(code){
+      actions.push(code);
+      if(code==='scan')ymJamEvent('found','BT-A1B2-130 Bluetooth-A1B2 Джем A1B2');
+      else if(!code)ymJamEvent('host','Bluetooth · Джем A1B2');
+      else ymJamEvent('guest',JSON.stringify({id:'458',position:1,duration:32000,playing:true,now:['Song','Artist'],queue:[]}));
+    },answer(id,ok){actions.push([id,ok])},removeGuest(id){actions.push(id)}
+  });
+  state.queue=[{id:1,title:'One'},{id:2,title:'Two'},{id:3,title:'Three'}];
+  state.queueIndex=0;
+
+});
+await p.click('#jam-bt');
+assert.equal(await p.locator('#jam-rooms button').count(),1);
+await p.click('#jam-create');
+await p.evaluate(()=>ymJamEvent('request','BT1 Guest Phone'));
+await p.click('#jam-requests .accent');
+await p.evaluate(()=>ymJamEvent('count','BT1'));
+await p.click('#jam-members');
+await p.click('#jam-devices button');
+await p.click('#jam-list .jam-up');
+assert.deepEqual(await p.evaluate(()=>state.queue.map(t=>t.id)),[1,3,2]);
+await p.evaluate(()=>ymJamEvent('command','up:1:3'));
+assert.deepEqual(await p.evaluate(()=>state.queue.map(t=>t.id)),[1,3,2]);
+assert.deepEqual(await p.evaluate(()=>actions),['scan','',['BT1',true],'BT1']);
+await p.click('#jam-leave');
+await p.click('#jam-rooms button');
+assert.deepEqual(await p.evaluate(()=>[actions.at(-1),playerA.muted,playerB.muted,streams]),['BT-A1B2-130',true,true,0]);
+await p.evaluate(()=>ymJamEvent('btError','guest'));
+assert.equal(await p.evaluate(()=>playerA.muted||playerB.muted),false);
+await p.evaluate(()=>{carJam('jam:bt');carJam('jam:yes:BT2');carJam('jam:end')});
+assert.deepEqual(await p.evaluate(()=>actions.slice(-3)),['',['BT2',true],'scan']);
 assert.deepEqual(errors,[]);console.log('Jam UI tests passed')
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1970,6 +1970,7 @@ function syncNativeMedia(title, artist, isPlaying, positionMs, durationMs, cover
 }
 
 window.handleMediaAction = function(action) {
+  if (typeof action==='string' && action.startsWith('jam:')) return window.carJam?.(action);
   if (window.jamControl?.(action)) return;
   if (typeof action === 'string' && action.startsWith('queue:')) return chooseCarTrack(Number(action.slice(6)));
   if (typeof action === 'string' && action.startsWith('search:')) return playFromCar(action.slice(7));

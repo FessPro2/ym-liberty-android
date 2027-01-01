@@ -103,6 +103,14 @@
 
 .method public onPlayFromMediaId(Ljava/lang/String;Landroid/os/Bundle;)V
     .locals 1
+    if-eqz p1, :done
+    const-string v0, "jam:"
+    invoke-virtual {p1, v0}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v0
+    if-eqz v0, :resume_music
+    invoke-static {p1}, Lcom/ymliberty/app/MainActivity;->onMediaAction(Ljava/lang/String;)V
+    return-void
+    :resume_music
     const-string v0, "resume"
     invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0

@@ -176,11 +176,36 @@ public final class JamRoom implements Closeable {
         return !closed && command!=null && command.length()<100 && commands.offer(command);
     }
 
+    private final Set<String> blocked=new HashSet<>();
+    synchronized void removeGuest(String address) {
+        if (guests.remove(address)!=null) {
+            blocked.add(address);
+            listener.event("count",String.join(", ",guests.keySet()));
+        }
+    }
+
+    // Length-prefixed UTF-8 frames for the stream-oriented Bluetooth transport.
+    static void sendFrame(DataOutputStream out,String value) throws IOException {
+        byte[] bytes=value.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length>64000) throw new IOException("frame too large");
+        out.writeShort(bytes.length);
+        out.write(bytes);
+        out.flush();
+    }
+    static String receiveFrame(DataInputStream in,int max) throws IOException {
+        int length=in.readUnsignedShort();
+        if (length>max) throw new IOException("frame too large");
+        byte[] bytes=new byte[length];
+        in.readFully(bytes);
+        return new String(bytes,StandardCharsets.UTF_8);
+    }
+
     private synchronized boolean admit(Socket socket, String command) {
         if (closed) return false;
         String address=socket.getInetAddress().getHostAddress();
         long now=System.nanoTime()/1000000L;
         guests.values().removeIf(t -> now-t>6500);
+        if (blocked.contains(address)) return false;
         Long previous=guests.get(address);
         if (previous==null && guests.size()>=12) return false;
         if (previous!=null && now-previous<160) return false;

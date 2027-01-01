@@ -91,7 +91,7 @@
 
 .method public onLoadChildren(Ljava/lang/String;Landroid/service/media/MediaBrowserService$Result;)V
     .locals 1
-    invoke-static {p1}, Lcom/ymliberty/app/AutoSession;->children(Ljava/lang/String;)Ljava/util/List;
+    invoke-static {p0, p1}, Lcom/ymliberty/app/AutoSession;->children(Landroid/service/media/MediaBrowserService;Ljava/lang/String;)Ljava/util/List;
     move-result-object v0
     invoke-virtual {p2, v0}, Landroid/service/media/MediaBrowserService$Result;->sendResult(Ljava/lang/Object;)V
     return-void
