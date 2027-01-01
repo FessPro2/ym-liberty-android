@@ -14,6 +14,27 @@ public final class JamRoomTest {
         if (!JamRoom.receiveFrame(in,100).isEmpty() || !"seek:22100".equals(JamRoom.receiveFrame(in,100))
                 || !snapshot.equals(JamRoom.receiveFrame(in,64000))) throw new AssertionError();
         try {JamRoom.receiveFrame(in,100); throw new AssertionError();} catch (java.io.IOException expected) {}
+        java.security.KeyPairGenerator gen=java.security.KeyPairGenerator.getInstance("EC");
+        gen.initialize(256);
+        java.security.KeyPair pair=gen.generateKeyPair();
+        JamRoom.Identity identity=new JamRoom.Identity(){
+            public java.security.KeyPair keys(){return pair;}
+            public String name(){return "Артём";}
+        };
+        java.util.Set<String> trusted=new java.util.HashSet<>();
+        JamRoom.Trust trust=new JamRoom.Trust(){
+            public boolean known(String id){return trusted.contains(id);}
+            public void save(String id,boolean yes){if(yes)trusted.add(id);else trusted.remove(id);}
+        };
+        JamRoom.Access gate=new JamRoom.Access(identity,trust,(t,v)->{});
+        byte[] nonce=JamRoom.random(16);
+        String[] user=gate.verify(nonce,gate.sign(nonce,"play"));
+        if(!"WAIT".equals(gate.check(user)) || !"Артём".equals(user[1]))throw new AssertionError("approval");
+        gate.approve(user[0],true,true);
+        JamRoom.Access another=new JamRoom.Access(identity,trust,(t,v)->{});
+        if(!"OK".equals(another.check(user)))throw new AssertionError("trust");
+        another.approve(user[0],false,false);
+        if(!"REMOVED".equals(another.check(user)) || !trusted.isEmpty())throw new AssertionError("remove");
         InetAddress local = InetAddress.getByName("127.0.0.1");
         if (JamRoom.sameLan(local,InetAddress.getByName("192.168.0.8"),24)) throw new AssertionError();
         BlockingQueue<String> invites=new LinkedBlockingQueue<>();

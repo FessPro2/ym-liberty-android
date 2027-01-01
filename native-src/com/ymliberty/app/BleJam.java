@@ -14,8 +14,9 @@ import static com.ymliberty.app.JamRoom.*;
 /** BLE advertisements carry a random room number and the dynamic LE CoC PSM.
  * No bonding. Never carry audio, account credentials or stream URLs. */
 final class BleJam implements Closeable {
-    private static final long HI=0xa350dd719aac4271L, LO=0xb2341cc173000000L;
+    private static final long HI=0xa350dd719aac4272L, LO=0xb2341cc173000000L;
     private static final long MASK=0xffffffffff000000L;
+    Access access;
     private final BluetoothAdapter adapter;
     private final Listener events;
     private final ExecutorService pool=Executors.newCachedThreadPool();
@@ -80,7 +81,7 @@ final class BleJam implements Closeable {
         ScanFilter filter=new ScanFilter.Builder().setServiceUuid(new ParcelUuid(new UUID(HI,LO)),
             new ParcelUuid(new UUID(-1L,MASK))).build();
         scanner.startScan(Collections.singletonList(filter),
-            new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),scanCallback);
+            new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(),scanCallback);
     }
     void host(String room){
         pool.execute(()->{
@@ -111,34 +112,30 @@ final class BleJam implements Closeable {
         return timers.schedule(()->shut(s),seconds,TimeUnit.SECONDS);
     }
     private synchronized void count(){emit("count",String.join(", ",active.keySet()));}
-    void decide(String id,boolean ok){
-        ArrayBlockingQueue<Boolean> q=pending.get(id);
-        if(q!=null)q.offer(ok);
-    }
-    void remove(String id){shut(active.get(id));}
+    void remove(String id){ /* Next poll delivers REMOVED before closing. */ }
     private void serve(BluetoothSocket s,String room){
         String id="BT"+next.incrementAndGet();
         try{
             ScheduledFuture<?> timer=deadline(s,10);
             DataInputStream in=new DataInputStream(new BufferedInputStream(s.getInputStream()));
             DataOutputStream out=new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));
-            String hello=receiveFrame(in,160);
-            if(!hello.startsWith("YM2:"+room+":"))return;
+            if(!("YM3:"+room).equals(receiveFrame(in,32)))return;
+            byte[] nonce=JamRoom.random(16);out.write(nonce);out.flush();
+            String[] guest=access.verify(nonce,receiveFrame(in,900));
+            id=guest[0];
             timer.cancel(false);
-            ArrayBlockingQueue<Boolean> decision=new ArrayBlockingQueue<>(1);
-            pending.put(id,decision);
-            emit("request",id+" "+hello.substring(9).replaceAll("[^\\p{L}0-9 ._-]",""));
-            boolean ok=Boolean.TRUE.equals(decision.poll(30,TimeUnit.SECONDS));
-            pending.remove(id);
-            emit("resolved",id);
-            timer=deadline(s,12);
+            timer=deadline(s,36);
+            String result;
+            while("WAIT".equals(result=access.check(guest)) && !closed)Thread.sleep(300);
+            boolean ok="OK".equals(result);
             sendFrame(out,ok?"OK":"NO");
             if(!ok || closed)return;
-            active.put(id,s);
+            shut(active.put(id,s));
             count();
             while(!closed){
                 String cmd=receiveFrame(in,120);
-                if(!cmd.isEmpty())emit("command",cmd);
+                if(!"OK".equals(access.check(guest))){sendFrame(out,"REMOVED");return;}
+                if(!cmd.isEmpty())emit("command",id+" "+cmd);
                 sendFrame(out,snapshot);
                 timer.cancel(false);
                 Thread.sleep(100);
@@ -146,7 +143,7 @@ final class BleJam implements Closeable {
             }
         }catch(Exception ignored){}finally{
             if(pending.remove(id)!=null)emit("resolved",id);
-            active.remove(id);sockets.remove(s);shut(s);count();
+            active.remove(id,s);sockets.remove(s);shut(s);count();
         }
     }
     void join(Peer peer){
@@ -161,7 +158,9 @@ final class BleJam implements Closeable {
                 s.connect();
                 DataInputStream in=new DataInputStream(new BufferedInputStream(s.getInputStream()));
                 DataOutputStream out=new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));
-                sendFrame(out,"YM2:"+peer.room+":"+Build.MODEL.substring(0,Math.min(32,Build.MODEL.length())));
+                sendFrame(out,"YM3:"+peer.room);
+                byte[] nonce=new byte[16];in.readFully(nonce);
+                sendFrame(out,access.sign(nonce,""));
                 timer.cancel(false);
                 timer=deadline(s,38);
                 emit("waiting","");
@@ -173,6 +172,7 @@ final class BleJam implements Closeable {
                     sendFrame(out,cmd);
                     String state=receiveFrame(in,64000);
                     timer.cancel(false);
+                    if("REMOVED".equals(state)){emit("error","removed");return;}
                     if(!"{}".equals(state))emit("guest",state);
                     cmd=commands.poll(500,TimeUnit.MILLISECONDS);
                     if(cmd==null)cmd="";

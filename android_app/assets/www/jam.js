@@ -80,14 +80,100 @@
     if (art.getAttribute('src')!==url) art.setAttribute('src',url);
   }
   $('art').onerror=()=>artwork('');
+  const profiles=new Map(),rights=new Map();
+  let credits=new WeakMap(),votes=new WeakMap(),watch,lastPacket=0,lastProbe=0;
+  const myName=()=>clean($('name').value.trim()||state.user?.fullName||'Ведущий').slice(0,24);
+  try{$('name').value=localStorage.getItem('lp_nick')||'';}catch(_){}
+  function people(names){
+    const labels=names.slice(0,19).map(clean);
+    const box=$('people');
+    const key=JSON.stringify(labels);
+    if(box.dataset.names===key)return;
+    box.dataset.names=key;box.replaceChildren();
+    labels.forEach((name,i)=>{
+      const tag=document.createElement('span'),avatar=document.createElement('b');
+      avatar.textContent=Array.from(name)[0]?.toUpperCase()||'♪';
+      avatar.style.background='hsl('+((i*71+155)%360)+',52%,36%)';
+      tag.append(avatar,document.createTextNode(name));box.append(tag);
+    });
+  }
+  function controls(song,item,index){
+    const id=String(item[2]);
+    const note=song.querySelector('.jam-info span');
+    if(note && item[3])note.textContent+=' · '+clean(item[3]);
+    const btn=(name,label,fn)=>{
+      const b=document.createElement('button');b.type='button';b.textContent=name;
+      b.className='jam-mini';b.setAttribute('aria-label',label);b.onclick=fn;song.append(b);return b;
+    };
+    btn('♡ '+(Number(item[4])||0),'Голос за следующий трек',()=>send('vote:'+index+':'+id));
+    btn('×','Удалить из очереди',()=>send('del:'+index+':'+id));
+    const grip=btn('☰','Перетащить в очереди',()=>{});
+    grip.style.touchAction='none';
+    let dest=index;
+    grip.onpointerdown=e=>{e.preventDefault();dest=index;grip.setPointerCapture(e.pointerId);song.classList.add('grabbing');};
+    grip.onpointermove=e=>{
+      if(!grip.hasPointerCapture(e.pointerId))return;
+      const bounds=panel.getBoundingClientRect();
+      if(e.clientY<bounds.top+70)panel.scrollTop-=14;
+      if(e.clientY>bounds.bottom-50)panel.scrollTop+=14;
+      const rows=Array.from($('list').children);
+      rows.forEach((r,i)=>{
+        const rect=r.getBoundingClientRect();
+        if(e.clientY>=rect.top && e.clientY<rect.bottom)dest=i;
+      });
+      rows.forEach((r,i)=>r.classList.toggle('drop-target',dest===i));
+    };
+    grip.onlostpointercapture=()=>{for(const r of $('list').children)r.classList.remove('grabbing','drop-target');};
+    grip.onpointerup=()=>{if(dest!==index)send('move:'+index+':'+id+':'+dest);};
+  }
+  function edit(cmd,who){
+    const m=/^(del|move|vote):(\d{1,2}):(\d{1,16})(?::(\d{1,2}))?$/.exec(cmd);
+    if(!m || isCrossfading)return;
+    const start=state.queueIndex+1,from=start+Number(m[2]),track=state.queue[from];
+    if(Number(m[2])>=30 || trackId(track)!==m[3])return;
+    if(m[1]==='vote'){
+      const set=votes.get(track)||new Set();
+      if(set.has(who))set.delete(who);else set.add(who);
+      votes.set(track,set);
+      const slice=state.queue.slice(start,start+30);
+      slice.sort((a,b)=>(votes.get(b)?.size||0)-(votes.get(a)?.size||0));
+      state.queue.splice(start,slice.length,...slice);
+      if(slice[0])slice[0].playNext=true;
+    }else if(m[1]==='del')state.queue.splice(from,1);
+    else{
+      const to=start+Number(m[4]);
+      if(!Number.isInteger(to)||to>=state.queue.length||Number(m[4])>=30)return;
+      state.queue.splice(to,0,state.queue.splice(from,1)[0]);
+      for(let i=start;i<=Math.max(to,from);i++)state.queue[i].playNext=true;
+    }
+    state.nextShuffleIndex=null;preloadedTrack=null;preloadPromise=null;
+    preloadPlayer.pause();preloadPlayer.removeAttribute('src');
+    renderQueuePanel();syncNativeMedia();savePlaybackState();publish();
+  }
+  function monitor(){
+    if(watch)return;
+    watch=setInterval(()=>{
+      if(mode!=='guest')return;
+      const age=Date.now()-lastPacket;
+      $('link').textContent=(bt?'Bluetooth':'Wi-Fi')+' · '+(recovering?'переподключение':age<1400?'связь стабильна':age<3500?'задержка':'нет ответа');
+      if(bt && !recovering && selected && Date.now()-lastProbe>20000 && !document.hidden){
+        lastProbe=Date.now();bridge.watchWifi?.();
+      }
+    },1000);
+  }
   let guests=[];
   function members(addresses) {
-    guests=addresses?addresses.split(', ').slice(0,12):[];
+    guests=addresses?[...new Set(addresses.split(', '))].slice(0,18):[];
     $('members').textContent='Участники · '+(guests.length+1);
     $('devices').replaceChildren();
     [$('invite').dataset.host,...guests].forEach((name,i)=>{
       const device=document.createElement('div');
-      device.textContent=(i?'Гость '+i:'Вы')+' · '+clean(name);
+      device.textContent=i?clean(profiles.get(name)||'Гость '+i):'Вы · '+myName();
+      if(i){
+        const role=document.createElement('select');role.setAttribute('aria-label','Права гостя');
+        for(const [key,text] of [['control','Плеер и поиск'],['add','Поиск и голос'],['view','Просмотр'],['edit','Все права']])role.add(new Option(text,key));
+        role.value=rights.get(name)||'control';role.onchange=()=>rights.set(name,role.value);device.append(role);
+      }
       if(i && bridge?.removeGuest){
         const kick=document.createElement('button');
         kick.textContent='Отключить';kick.onclick=()=>bridge.removeGuest(name);
@@ -99,6 +185,7 @@
   function display(data) {
     if(mode==='host') artwork(state.currentTrack?.cover);
     $('total').textContent=clock(data.duration);
+    if(Array.isArray(data.people))people(data.people);
     const slider=$('position');
     slider.disabled=!(data.duration>0);
     if (!dragging) {
@@ -117,7 +204,10 @@
       lastQueue=key;
       $('list').textContent=queue.length?'':'Очередь пуста';
       $('count').textContent=queue.length||'';
-      for (const item of queue) row($('list'),item?.[0],item?.[1],null,String(item?.[2]||''));
+      queue.forEach((item,i)=>{
+        row($('list'),item?.[0],item?.[1],null,String(item?.[2]||''));
+        if(valid(String(item?.[2])))controls($('list').lastElementChild,item,i);
+      });
       if (panel.open) fillQueueArt($('list'));
     }
     if (request && Array.isArray(data.receipts)) {
@@ -134,7 +224,7 @@
     const start=Math.max(0,state.queueIndex+1);
     const data={id:trackId(state.currentTrack),position:Math.round((activePlayer.currentTime||0)*1000),
       duration:Math.round((activePlayer.duration||0)*1000),now:info(state.currentTrack),playing:!!state.isPlaying,
-      queue:state.queue.slice(start,start+30).map(t=>[...info(t), trackId(t)]),receipts};
+      queue:state.queue.slice(start,start+30).map(t=>[...info(t),trackId(t),credits.get(t)||"",votes.get(t)?.size||0]),people:[myName(),...guests.map(g=>profiles.get(g)||"Гость")],receipts};
     bridge.publish(JSON.stringify(data));
     if (panel.open) display(data);
   }
@@ -191,9 +281,9 @@
     if(!ble && tag)model.pop();
     const key=tag||ip;
     if(recovering){
-      if(ble && key===selected){
-        recovering=false;clearTimeout(retryTimer);bt=true;
-        bridge.radio(invite);
+      if(key===selected && (ble||bt)){
+        recovering=false;clearTimeout(retryTimer);bt=!!ble;
+        if(bt)bridge.radio(invite);else bridge.start(invite);
       }
       return;
     }
@@ -230,6 +320,8 @@
     stopScan();
     clearTimeout(retryTimer);recovering=false;bt=false;selected=wifiHost=btHost='';wifiDown=btDown=false;
     ++epoch; ++searchId;
+    profiles.clear();rights.clear();credits=new WeakMap();votes=new WeakMap();
+    clearInterval(watch);watch=null;$('link').textContent='';$('people').replaceChildren();delete $('people').dataset.names;
     if (mode==='guest') {
       mode='';
       target=null; localTrack=null; queueKey='';
@@ -253,6 +345,8 @@
     if (!bridge) { $('status').textContent='Обновите приложение на обоих устройствах';return; }
     if (!state.token) { $('status').textContent='Сначала войдите в Яндекс Музыку';return; }
     leave('',false);
+    try{localStorage.setItem('lp_nick',$('name').value.trim().slice(0,24));}catch(_){}
+    bridge.nickname?.($('name').value.trim()||state.user?.fullName||'Гость');
     selected=key;bt=code.startsWith('BT-');
     mode=code?'joining':'creating';
     $('status').textContent=code?'Подключение к ведущему…':'Создание джема…';
@@ -274,13 +368,15 @@
       coverUri:t.coverUri||t.albums?.[0]?.coverUri||''};
   }
 
-  async function add(id, tag, session, localTrack) {
+  async function add(id, tag, session, localTrack,who) {
     let ok=false;
     try {
       const track=localTrack || await resolveTrack(id);
       if (mode!=='host'||session!==epoch) return;
       if (track.available===false || track.track?.available===false) throw Error();
       enqueuePlayback([track],'next');
+      const queued=state.queue.slice(Math.max(0,state.queueIndex+1)).find(t=>trackId(t)===id)||state.queue[state.queueIndex];
+      if(queued)credits.set(queued,who==='host'?myName():(profiles.get(who)||'Гость'));
       say('Добавлено · '+clean(track.title));
       ok=true;
     } catch (_) {
@@ -347,8 +443,14 @@
     return true;
   };
 
-  function apply(command, localTrack) {
+  function apply(command, localTrack,who='host') {
     if (mode!=='host') return;
+    if(who!=='host'){
+      const role=rights.get(who)||'control';
+      if(role==='view' || (role==='add' && !/^(add|vote):/.test(command)) ||
+         (role!=='edit' && /^(del|move|up):/.test(command)))return;
+    }
+    if(/^(del|move|vote):/.test(command))return edit(command,who);
     const move=/^up:([1-9]|[12][0-9]):([1-9][0-9]{0,15})$/.exec(command);
     if(move){
       const index=state.queueIndex+1+Number(move[1]);
@@ -385,7 +487,7 @@
       if (waiting>=8) {say('Слишком много запросов. Повторите позже');return;}
       const session=epoch;
       waiting++;
-      work=work.then(()=>session===epoch?add(match[1],match[2],session,localTrack):null)
+      work=work.then(()=>session===epoch?add(match[1],match[2],session,localTrack,who):null)
         .catch(()=>{}).finally(()=>{waiting--;});
     } else if (['prev','next','pause','play'].includes(command)) {
       if (command==='prev') {clearNoisyAutoResume();playPrev(true);}
@@ -402,6 +504,19 @@
   }
 
   window.ymJamEvent=(type,value)=>{
+    if(type==='profile'){
+      const [id,...name]=value.split(' ');profiles.set(id,clean(name.join(' ')));
+      if(mode==='host')members(guests.join(', '));return;
+    }
+    if(type==='returnWifi' && mode==='guest' && bt && !recovering && selected && value.endsWith(' #'+selected)){
+      const invite=value.split(' ')[0];
+      if(/^YM1-[\w-]{27}$/.test(invite)){bt=false;lastProbe=Date.now();bridge.start(invite);}
+      return;
+    }
+    if(type==='btError' && value==='guest' && mode==='guest' && bt && bridge.watchWifi && !recovering){
+      recovering=true;retryTimer=setTimeout(()=>leave('Ведущий недоступен.'),15000);
+      bridge.discover();return;
+    }
     if(recovering && type==='found'){found(value);return;}
     if(type==='btError'){
       const message=({off:'Включите Bluetooth и нажмите «Обновить».',version:'Bluetooth доступен с Android 10. Поиск по Wi-Fi продолжится.',
@@ -429,6 +544,10 @@
         if(ok)b.className='accent';
         b.onclick=()=>{bridge.answer(id,ok);line.remove();};
         line.append(b);
+      }
+      if(bridge.remember){
+        const trust=document.createElement('button');trust.textContent='Принять и запомнить';
+        trust.onclick=()=>{bridge.remember(id);line.remove();};line.append(trust);
       }
       $('requests').append(line);
       if(!panel.open && !document.hidden)panel.showModal();
@@ -466,7 +585,7 @@
       mode='host';
       members('');
       layout();publish();
-      ticker=setInterval(publish,250);
+      ticker=setInterval(publish,420);
     } else if (type==='count' && mode==='host') {
       if (guests.join(', ')!==value) members(value);
       $('status').textContent=hostTitle()+(value?' · звук на этом устройстве':' · ждём гостей');
@@ -484,9 +603,13 @@
 
         layout();
       }
+      lastPacket=Date.now();monitor();
       $('status').textContent=(bt?'Bluetooth':'Wi-Fi')+' · звук только у ведущего';
       try {const data=JSON.parse(value);display(data);follow(data);} catch (_) {say('Не удалось прочитать очередь');}
-    } else if (type==='command') apply(value);
+    } else if (type==='command'){
+      const split=value.indexOf(' ');
+      if(split>0)apply(value.slice(split+1),null,value.slice(0,split));else apply(value);
+    }
     else if (type==='uncertain') say('Проверьте очередь. Ответ ведущего не получен.');
   };
 

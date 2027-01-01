@@ -48,6 +48,45 @@ public final class AutoSession {
     }
 
     private static java.lang.ref.WeakReference<android.service.media.MediaBrowserService> browser=new java.lang.ref.WeakReference<>(null);
+    static boolean carAttached;
+    private static final java.util.Map<String,List<MediaItem>> pages=new java.util.HashMap<>();
+    private static final java.util.Set<String> loading=new java.util.HashSet<>();
+    static void request(String id){
+        JamBridge b=JamBridge.instance();
+        if(b!=null && loading.add(id))b.carMessage(id);
+    }
+    static void resetLibrary(){
+        pages.clear();loading.clear();
+        android.service.media.MediaBrowserService s=browser.get();
+        if(s!=null)for(String key:new String[]{"liked","recent","offline","lists"})s.notifyChildrenChanged("lib:"+key);
+    }
+    static void setPage(String key,String json){
+        loading.remove(key);
+        if(!key.matches("lib:[a-z0-9:_-]{1,100}"))return;
+        try{
+            org.json.JSONArray data=new org.json.JSONArray(json);
+            List<MediaItem> list=new java.util.ArrayList<>();
+            for(int i=0;i<Math.min(50,data.length());i++){
+                org.json.JSONArray row=data.getJSONArray(i);
+                String id=row.getString(0);
+                if(!id.matches("(lib|car):[a-z0-9:_-]{1,130}"))continue;
+                list.add(item(id,row.getString(1),row.optString(2,"")));
+            }
+            if(pages.size()>100)pages.clear();
+            pages.put(key,list);
+            android.service.media.MediaBrowserService s=browser.get();
+            if(s!=null)s.notifyChildrenChanged(key);
+        }catch(Exception ignored){}
+    }
+    private static MediaItem item(String id,String title,String subtitle){
+        MediaDescription d=new MediaDescription.Builder().setMediaId(id).setTitle(title).setSubtitle(subtitle).build();
+        return new MediaItem(d,id.startsWith("lib:")?MediaItem.FLAG_BROWSABLE:MediaItem.FLAG_PLAYABLE);
+    }
+    public static void attachCar(boolean connected){
+        if(connected && !carAttached && JamBridge.instance()!=null)JamBridge.instance().carMessage("connected");
+        carAttached=connected;
+        if(!connected){pages.clear();loading.clear();browser.clear();}
+    }
     static void refreshJam(){
         android.service.media.MediaBrowserService service=browser.get();
         if(service!=null)service.notifyChildrenChanged("jam");
@@ -62,13 +101,25 @@ public final class AutoSession {
                     .setTitle(item.getValue()).build(),MediaItem.FLAG_PLAYABLE));
             return list;
         }
+        if(parent!=null && parent.matches("lib:[a-z0-9:_-]{1,100}")){
+            List<MediaItem> page=pages.get(parent);
+            if(page!=null)return page;
+            request(parent);
+            return Collections.singletonList(item("car:refresh","Загрузка…","Обновить список"));
+        }
         boolean root = "root".equals(parent);
         if (!root && !"music".equals(parent)) return Collections.emptyList();
         MediaDescription item = new MediaDescription.Builder()
             .setMediaId(root ? "music" : "resume")
             .setTitle(root ? "Музыка" : "Продолжить воспроизведение")
             .setSubtitle("Последний трек или Моя волна").build();
-        if(!root)return Collections.singletonList(new MediaItem(item,MediaItem.FLAG_PLAYABLE));
+        if(!root)return java.util.Arrays.asList(new MediaItem(item,MediaItem.FLAG_PLAYABLE),
+            item("car:wave","Моя волна","Запустить подборку"),
+            item("lib:liked","Мне нравится","Любимые треки"),
+            item("lib:recent","Недавно слушали","На этом устройстве"),
+            item("lib:lists","Плейлисты","Моя коллекция"),
+            item("lib:offline","Загруженное","Без интернета"),
+            item("car:refresh","Обновить медиатеку",""));
         return java.util.Arrays.asList(new MediaItem(item,MediaItem.FLAG_BROWSABLE),
             new MediaItem(new MediaDescription.Builder().setMediaId("jam").setTitle("Джем")
                 .setSubtitle("Wi-Fi или Bluetooth").build(),MediaItem.FLAG_BROWSABLE));

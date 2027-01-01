@@ -107,7 +107,12 @@
     const-string v0, "jam:"
     invoke-virtual {p1, v0}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
     move-result v0
+    if-nez v0, :app_action
+    const-string v0, "car:"
+    invoke-virtual {p1, v0}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v0
     if-eqz v0, :resume_music
+    :app_action
     invoke-static {p1}, Lcom/ymliberty/app/MainActivity;->onMediaAction(Ljava/lang/String;)V
     return-void
     :resume_music

@@ -124,3 +124,17 @@ button.jam-open.live::before { content:"● "; color:#166b43; }
 
 #track-spectrum {position:absolute;pointer-events:none;z-index:2;border-radius:0 0 8px 8px;transition:opacity .2s}
 #track-spectrum[hidden],.lyrics-mode #track-spectrum {display:none!important}
+
+#jam #jam-people {display:flex;gap:10px;overflow-x:auto;margin:8px 0}
+#jam #jam-people span {display:flex;gap:6px;align-items:center;font-size:13px;flex-shrink:0}
+#jam-people b {border-radius:50%;width:26px;height:26px;display:grid;place-items:center;color:white}
+#jam #jam-devices div {flex-wrap:wrap;gap:6px}
+#jam-devices select {background:#232326;color:white;border:1px solid #ffffff44;padding:8px;border-radius:10px}
+#jam #jam-list .song {flex-wrap:wrap;gap:5px;border-bottom:1px solid #ffffff18;padding:6px 0}
+#jam #jam-list .jam-jump {flex:1 1 calc(100% - 104px)}
+#jam #jam-list .jam-mini {padding:6px 12px;min-height:36px;font-size:16px}
+#jam #jam-list .jam-mini:last-child {margin-left:auto;cursor:grab}
+#jam .grabbing {opacity:.6}
+#jam .drop-target {box-shadow:inset 0 2px var(--accent-color)}
+#car-settings p {font-size:13px;color:var(--text-secondary)}
+#car-settings button {background:var(--surface-color-light);color:inherit;border:0;border-radius:12px;padding:12px;margin:6px 5px 0 0}

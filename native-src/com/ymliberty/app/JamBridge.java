@@ -11,6 +11,57 @@ import org.json.JSONObject;
 /** One room per shared player. Only the local Liberty page receives events. */
 public final class JamBridge {
     private static volatile JamBridge current;
+    private volatile JamRoom.Access gate;
+    private static java.security.KeyPair signingKeys;
+    private static synchronized java.security.KeyPair keys() throws Exception {
+        if(signingKeys!=null)return signingKeys;
+        java.security.KeyStore store=java.security.KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        String alias="liberty.jam.device";
+        if(!store.containsAlias(alias)){
+            java.security.KeyPairGenerator gen=java.security.KeyPairGenerator.getInstance("EC","AndroidKeyStore");
+            gen.initialize(new android.security.keystore.KeyGenParameterSpec.Builder(alias,
+                android.security.keystore.KeyProperties.PURPOSE_SIGN)
+                .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1"))
+                .setDigests("SHA-256").build());
+            signingKeys=gen.generateKeyPair();
+        }else signingKeys=new java.security.KeyPair(store.getCertificate(alias).getPublicKey(),
+            (java.security.PrivateKey)store.getKey(alias,null));
+        return signingKeys;
+    }
+    private android.content.SharedPreferences prefs(){return view.getContext().getSharedPreferences("jam-permissions",0);}
+    @JavascriptInterface public void forget(){prefs().edit().clear().apply();}
+    private volatile String nick=Build.MODEL;
+    @JavascriptInterface public void nickname(String n){if(n!=null && !n.trim().isEmpty())nick=n.substring(0,Math.min(n.length(),24));}
+    private synchronized JamRoom.Access access(int id){
+        if(gate==null)gate=new JamRoom.Access(new JamRoom.Identity(){
+            public java.security.KeyPair keys()throws Exception{return JamBridge.keys();}
+            public String name(){return nick;}
+        },new JamRoom.Trust(){
+            public boolean known(String key){return prefs().getBoolean(key,false);}
+            public void save(String key,boolean yes){prefs().edit().putBoolean(key,yes).apply();}
+        },(type,data)->{
+            emit(id,type,data);
+            if(type.equals("request")){
+                String key=data.split(" ",2)[0];
+                main.postDelayed(()->{if(id==generation && gate!=null && requests.containsKey(key))answer(key,false);},31000);
+            }
+        });
+        return gate;
+    }
+    @JavascriptInterface public void remember(String id){JamRoom.Access a=gate;if(a!=null)a.approve(id,true,true);}
+    @JavascriptInterface public synchronized void watchWifi(){
+        int id=generation;
+        if(bluetooth==null || room!=null || discovery!=null)return;
+        try{
+            InterfaceAddress link=lan();
+            if(link==null || link.getBroadcast()==null)return;
+            discovery=new JamRoom.Discovery(link.getAddress(),link.getNetworkPrefixLength(),
+                link.getBroadcast(),null,(type,data)->{if("found".equals(type))emit(id,"returnWifi",data);});
+            discovery.start();
+            main.postDelayed(()->{synchronized(this){if(generation==id && discovery!=null){discovery.close();discovery=null;}}},4500);
+        }catch(Exception ignored){}
+    }
     private final WebView view;
     private final Handler main = new Handler(Looper.getMainLooper());
     private JamRoom.Discovery discovery;
@@ -75,16 +126,17 @@ public final class JamBridge {
                 emit(id,"btError","location");return;
             }
             bluetooth=new BleJam(context,(type,value)->channel(id,true,type,value),peers);
+            bluetooth.access=access(id);
             if(scan)bluetooth.scan();
             else if("".equals(invite))bluetooth.host(roomLabel);
             else bluetooth.join(peers.get(invite));
         }catch(Exception e){emit(id,"btError","unavailable");}
     }
     @JavascriptInterface public void answer(String id,boolean ok){
-        BleJam b=bluetooth;if(b!=null)b.decide(id,ok);
+        JamRoom.Access a=gate;if(a!=null)a.approve(id,ok,false);
     }
     @JavascriptInterface public void removeGuest(String id){
-        BleJam b=bluetooth;if(b!=null)b.remove(id);
+        answer(id,false);
         JamRoom r=room;if(r!=null)r.removeGuest(id);
     }
     static synchronized JamBridge instance(){return current;}
@@ -112,10 +164,29 @@ public final class JamBridge {
         AutoSession.refreshJam();
     }
 
+    void carMessage(String value){
+        main.post(()->{if(this!=current)return;
+            if(!"file:///android_asset/www/index.html".equals(view.getUrl()))return;
+            view.evaluateJavascript("window.libCar && window.libCar("+JSONObject.quote(value)+")",null);
+        });
+    }
+    @JavascriptInterface public boolean inCar(){return AutoSession.carAttached;}
+    @JavascriptInterface public void page(String id,String value){main.post(()->AutoSession.setPage(id,value));}
+    @JavascriptInterface public void refreshLibrary(){main.post(AutoSession::resetLibrary);}
+    @JavascriptInterface public String speaker(){
+        try{
+            android.media.AudioManager audio=(android.media.AudioManager)view.getContext().getSystemService(Context.AUDIO_SERVICE);
+            for(android.media.AudioDeviceInfo d:audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUT))
+                if(d.getType()==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || d.getType()==26)
+                    return d.getProductName().toString();
+        }catch(Exception ignored){}
+        return "";
+    }
     public static void install(WebView web) {
         release();
         current = new JamBridge(web);
         current.main.post(AutoSession::refreshJam);
+        current.main.post(AutoSession::resetLibrary);
         web.addJavascriptInterface(current, "LibertyJam");
     }
 
@@ -187,7 +258,7 @@ public final class JamBridge {
             }
         } catch (RuntimeException unavailable) { lock=null; }
         discovery=new JamRoom.Discovery(link.getAddress(),link.getNetworkPrefixLength(),
-            null,invite+" "+Build.MODEL+" #"+roomLabel,(type,data)->emit(id,type,data));
+            null,invite+" "+nick+" #"+roomLabel,(type,data)->emit(id,type,data));
         emit(id,"host",Build.MODEL+" · "+link.getAddress().getHostAddress());
         discovery.start();
     }
@@ -209,12 +280,14 @@ public final class JamBridge {
                     if ("host".equals(type)) advertise(id,link,data);
                     else channel(id,false,type,data);
                 });
+            room.access=access(id);
             if (host) room.startHost(); else room.startGuest();
         } catch (Exception failure) { emit(id,"error","network"); }
     }
 
     @JavascriptInterface public synchronized void leave() {
         generation++;
+        gate=null;requests.clear();
         wifiGuests=btGuests="";
         waiting=-1;
         BleJam b=bluetooth;bluetooth=null;

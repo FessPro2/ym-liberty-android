@@ -135,6 +135,14 @@ await p.click('#jam-requests .accent');
 await p.evaluate(()=>ymJamEvent('count','BT1'));
 await p.click('#jam-members');
 await p.click('#jam-devices button');
+await p.evaluate(()=>{
+  ymJamEvent('profile','BT1 Guest');
+  ymJamEvent('command','BT1 del:0:2');
+  if(state.queue.length!==3)throw Error('Guest permissions');
+  ymJamEvent('command','BT1 vote:1:3');
+  if(state.queue[1].id!==3)throw Error('Vote');
+  ymJamEvent('command','move:1:2:0');
+});
 await p.click('#jam-list .jam-up');
 assert.deepEqual(await p.evaluate(()=>state.queue.map(t=>t.id)),[1,3,2]);
 await p.evaluate(()=>ymJamEvent('command','up:1:3'));

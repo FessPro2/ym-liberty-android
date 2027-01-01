@@ -370,6 +370,14 @@
         </div>
 
         <!-- View: Settings - About App Section -->
+        <div class="settings-section" id="car-settings">
+          <h3>Автомобиль и Джем</h3>
+          <div class="setting-item"><span>Продолжать музыку при подключении</span><label class="switch"><input type="checkbox" id="lp_autoResume"><span class="slider round"></span></label></div>
+          <div class="setting-item"><span>Автоматически начинать джем</span><label class="switch"><input type="checkbox" id="lp_autoJam"><span class="slider round"></span></label></div>
+          <p>Для Android Auto и выбранной Bluetooth-магнитолы при работающем приложении.</p>
+          <button id="lp-bind">Запомнить подключённую магнитолу</button>
+          <button id="lp-forget">Забыть доверенных гостей</button>
+        </div>
         <div class="settings-section about-section">
           <h3><svg class="settings-section-icon" aria-hidden="true"><use href="ui-icons.svg#info"></use></svg><span>О приложении</span></h3>
           <div class="setting-item about-app-item">
@@ -700,14 +708,15 @@
       <header><h2 id="jam-title"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.3"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6"/></svg> Джем</h2><button id="jam-hide" aria-label="Свернуть"><svg aria-hidden="true" width="30" height="30"><use href="player-icons.svg#down"></use></svg></button></header>
       <p id="jam-status" role="status">Wi-Fi и Bluetooth · Звук только у ведущего.</p>
       <div id="jam-start">
+        <input id="jam-name" aria-label="Ваше имя в джеме" maxlength="24" placeholder="Имя в джеме">
         <h3>Слушайте вместе</h3><button class="accent" id="jam-create">Начать джем</button>
-        <small id="jam-hint">Связь выбирается автоматически. Вход по Bluetooth подтверждает ведущий. В общей сети Wi-Fi войти может любой её участник.</small>
+        <small id="jam-hint">Связь выбирается автоматически. Ведущий подтверждает новые устройства. Обновите Liberty на всех телефонах.</small>
         <div class="jam-row"><span id="jam-searching" role="status"></span><button id="jam-refresh">Обновить</button></div>
         <div id="jam-rooms"></div>
       </div>
       <div id="jam-requests" aria-live="polite"></div>
       <details id="jam-invite" hidden><summary id="jam-members">Участники</summary><div id="jam-devices"></div></details>
-      <div id="jam-live" hidden>
+      <div id="jam-live" hidden><div id="jam-people"></div><small id="jam-link"></small>
         <section id="jam-playing">
           <div class="jam-now"><img id="jam-art" src="cover-placeholder.svg" alt=""><div><small>Сейчас играет</small>
           <strong id="jam-track"></strong><span id="jam-artist"></span></div></div>
@@ -735,6 +744,7 @@
     <script src="playlist-state.js"></script>
     <script src="app.js"></script>
     <script src="jam.js"></script>
+    <script src="car-library.js"></script>
     <script src="visualizer.js"></script>
     <script src="fck-ui.js"></script>
     <script src="fck-lyrics.js"></script>

@@ -39,6 +39,9 @@ public final class AutoColdStart extends Instrumentation {
                 return;
             }
             if (!item.isPlayable() || !"resume".equals(item.getMediaId())) throw new AssertionError("Missing resume");
+            if(items.size()<7 || !"car:wave".equals(items.get(1).getMediaId()) ||
+                !"lib:liked".equals(items.get(2).getMediaId()) || !"lib:offline".equals(items.get(5).getMediaId()))
+                throw new AssertionError("Missing car library");
             checkPlayer();
         }
     };

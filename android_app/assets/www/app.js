@@ -670,6 +670,7 @@ async function fetchLibrary(token) {
     localStorage.setItem('ym_token', token);
     loadPopularChart();
     state.user = data.user;
+    window.carRefresh?.();
     state.tracks = data.tracks || [];
     state.likedTrackIds = new Set(state.tracks.map(t => String(t.id)));
     if (state.currentTrack) {
@@ -688,6 +689,7 @@ async function fetchLibrary(token) {
     dom.btnLoginModal.textContent = "Выйти";
     dom.btnLoginModal.onclick = () => {
       localStorage.removeItem('ym_token');
+    window.carRefresh?.();
       // Everything below is tied to the ACCOUNT, not the device. Leaving it
       // behind means the next person who signs in on this device inherits the
       // previous user's listening counters and Wave history — and because stats
@@ -1970,6 +1972,8 @@ function syncNativeMedia(title, artist, isPlaying, positionMs, durationMs, cover
 }
 
 window.handleMediaAction = function(action) {
+  if(typeof action==='string' && action.startsWith('car:'))return window.libCar?.(action);
+  if(action==='output_connected')window.carSpeaker?.();
   if (typeof action==='string' && action.startsWith('jam:')) return window.carJam?.(action);
   if (window.jamControl?.(action)) return;
   if (typeof action === 'string' && action.startsWith('queue:')) return chooseCarTrack(Number(action.slice(6)));

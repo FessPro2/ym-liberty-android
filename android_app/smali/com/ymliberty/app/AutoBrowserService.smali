@@ -54,6 +54,7 @@
     :done
     const/4 v0, 0x0
     iput-boolean v0, p0, Lcom/ymliberty/app/AutoBrowserService;->requested:Z
+    invoke-static {v0}, Lcom/ymliberty/app/AutoSession;->attachCar(Z)V
     invoke-static {}, Lcom/ymliberty/app/AutoSession;->release()V
     invoke-static {}, Lcom/ymliberty/app/MainActivity;->releaseIfIdle()V
     invoke-super {p0}, Landroid/service/media/MediaBrowserService;->onDestroy()V
@@ -65,7 +66,11 @@
     const-string v0, "com.google.android.projection.gearhead"
     invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0
-    if-nez v0, :allow
+    if-eqz v0, :check_uid
+    const/4 v0, 0x1
+    invoke-static {v0}, Lcom/ymliberty/app/AutoSession;->attachCar(Z)V
+    goto :allow
+    :check_uid
     invoke-static {}, Landroid/os/Process;->myUid()I
     move-result v0
     if-eq v0, p2, :allow
