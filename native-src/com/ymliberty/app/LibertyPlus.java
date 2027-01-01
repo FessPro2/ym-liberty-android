@@ -30,7 +30,18 @@ public final class LibertyPlus {
             if(!local())return;
             if(op.equals("lp-check"))check();
             if(op.equals("lp-size"))cache(false);
+            if(op.equals("lp-power"))powerStatus();
             if(!view.hasWindowFocus())return;
+            if(op.equals("lp-details") || op.equals("lp-battery")){
+                Activity a=FckNative.screen.get();
+                if(a==null || a.isFinishing() || !a.hasWindowFocus())return;
+                try{
+                    Intent page=op.equals("lp-details")
+                        ? new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+ctx.getPackageName()))
+                        : new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                    a.startActivity(page);
+                }catch(RuntimeException e){emit("power","Откройте настройки батареи приложения вручную.");}
+            }
             if(op.equals("lp-clear"))cache(true);
             if(op.equals("lp-backup"))settings(arg);
             if(op.equals("lp-update")){
@@ -41,6 +52,18 @@ public final class LibertyPlus {
                     .setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,i)->{if(local())installUpdate();}).show();
             }
         });
+    }
+    private void powerStatus(){
+        try{
+            PowerManager pm=(PowerManager)ctx.getSystemService(Context.POWER_SERVICE);
+            android.app.ActivityManager am=(android.app.ActivityManager)ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            String msg=Build.VERSION.SDK_INT>=28 && am.isBackgroundRestricted()
+                ? "Android ограничивает работу в фоне."
+                : pm.isIgnoringBatteryOptimizations(ctx.getPackageName())
+                    ? "Liberty исключена из оптимизации батареи Android."
+                    : "Для Liberty включена стандартная оптимизация батареи Android.";
+            emit("power",msg+(pm.isPowerSaveMode()?" Включено энергосбережение.":""));
+        }catch(RuntimeException e){emit("power","Не удалось проверить ограничения Android.");}
     }
     private void emit(String event,String data){
         view.post(()->{if(local())

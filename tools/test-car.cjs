@@ -64,5 +64,37 @@ vm.runInNewContext([
   await send('play');assert.equal(resumed,1);
   state.currentTrack=null;await send('play');assert.equal(wave,1);
   await send('search:test');assert.equal(selected.id,9);
+  await testFlac();
   console.log('Player regression tests passed');
 })().catch(err=>{console.error(err); process.exitCode=1});
+
+async function testFlac(){
+  const calls=[],loads=[];
+  let ahead=1,guest=false,quality='1000';
+  const next={id:7,title:'Next'};
+  const context=vm.createContext({
+    console, window:{AndroidBridge:{getDownloadedTrackUrl:n=>n==='ok.flac'?'file:ok':''},isLibertyJamGuest:()=>guest},
+    localStorage:{getItem:k=>k==='ym_audio_quality'?quality:JSON.stringify([
+      {id:5,fileName:'ok.flac',codec:'flac'},{id:6,fileName:'missing.flac',codec:'flac'}])},
+    DOWNLOADED_TRACKS_KEY:'tracks',FckCatalog:{audioFor:()=>null,image:x=>x},PLACEHOLDER_COVER:'empty',
+    YandexClient:{getStreamUrl:async(id,t,q)=>{calls.push([id,q]);return {streamUrl:'https://mock/'+id}}},
+    state:{token:'test',queue:[{},next],queueIndex:0},getNextTrack:()=>next,extendArtistPlayback:async()=>{},
+    isCrossfading:false,playbackRequestId:1,preloadPlayer:{load(){loads.push(this.src)}},
+    activePlayer:{duration:210,currentTime:0,buffered:{length:1,start:()=>0,end:()=>ahead}}
+  });
+  vm.runInContext(section('const streamCacheTimes =','// Ordered inserts')+
+    section('let preloadTimer =','// --- Crossfade Transition Engine'),context);
+  assert.equal((await context.fetchTrackStream(5)).streamUrl,'file:ok');
+  assert.equal(calls.length,0);
+  await Promise.all([context.fetchTrackStream(6),context.fetchTrackStream(6)]);
+  assert.deepEqual(calls,[['6','1000']]);
+  await context.preloadNextTrack();
+  assert.equal(loads.length,0);
+  ahead=6;guest=true;context.startBufferedFlac();
+  assert.equal(loads.length,0);
+  guest=false;next.id=8;await context.preloadNextTrack();
+  assert.deepEqual(loads,['https://mock/8']);
+  quality='320';await context.fetchTrackStream(8);
+  assert.deepEqual(calls.at(-1),['8','320']);
+  console.log('FLAC local, missing file, shared request, buffer and guest tests passed');
+}

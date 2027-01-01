@@ -7,16 +7,50 @@
   const set=(k,v)=>localStorage.setItem('lp_'+k,String(v));
   const checked=k=>get(k)==='1';
   const fields={};
+  // A hosted WebView may lack an Activity window for native select popups.
+  const sheet=document.createElement('dialog');
+  sheet.id='lp-picker';sheet.setAttribute('aria-labelledby','lp-picker-title');
+  document.body.append(sheet);
+  sheet.onclick=e=>{if(e.target===sheet)sheet.close()};
+  function picker(id,title,choices,initial){
+    const button=document.createElement('button');
+    button.type='button';button.id=id;button.className='lp-choice';
+    button.setAttribute('aria-haspopup','dialog');
+    const values=choices.map(([v,t])=>[String(v),t]);
+    button.value=String(initial);
+    function render(){
+      const [value,label]=values.find(([v])=>v===button.value)||values[0];
+      button.value=value;button.textContent=label;
+      button.setAttribute('aria-label',title+' · '+label);
+    }
+    button.addEventListener('change',render);
+    render();
+    button.onclick=()=>{
+      if(sheet.open)return;
+      const box=document.createElement('div'),heading=document.createElement('h3');
+      heading.id='lp-picker-title';heading.textContent=title;box.append(heading);
+      for(const [v,t] of values){
+        const item=document.createElement('button');item.type='button';item.dataset.value=v;
+        item.textContent=t;item.setAttribute('aria-pressed',String(v===button.value));
+        item.onclick=()=>{
+          sheet.close();button.value=v;
+          button.dispatchEvent(new Event('change',{bubbles:true}));
+        };
+        box.append(item);
+      }
+      const close=document.createElement('button');close.type='button';close.textContent='Отмена';
+      close.onclick=()=>sheet.close();box.append(close);sheet.replaceChildren(box);
+      sheet.showModal();sheet.scrollTop=0;
+    };
+    return button;
+  }
   function option(section,k,title,choices,def){
     const row=document.createElement('label');
     row.className='setting-item';
     const name=document.createElement('span');name.textContent=title;
-    const field=document.createElement(choices?'select':'input');field.id='lp_'+k;
-    field.setAttribute('aria-label',title);
-    if(choices){
-      for(const [v,t] of choices)field.add(new Option(t,v));
-      field.value=get(k,String(def));
-    }else{
+    const field=choices?picker('lp_'+k,title,choices,get(k,String(def))):document.createElement('input');
+    if(!choices){
+      field.id='lp_'+k;field.setAttribute('aria-label',title);
       field.type='checkbox';field.checked=checked(k);
     }
     fields['lp_'+k]=choices?choices.map(c=>String(c[0])):['1','0'];
@@ -42,13 +76,12 @@
     const position=window.jamRemote?.()?.position??activePlayer.currentTime*1000;
     window.handleMediaSeek(Math.max(0,position+sign*Number(get('skip',10))*1000));
   }
-  const timer=document.createElement('select');timer.id='lp-timer';timer.setAttribute('aria-label','Таймер сна');
-  for(const [n,t] of [[0,'Таймер сна'],...numbers([5,10,15,30,45,60,90],'мин')])timer.add(new Option(t,n));
+  const timer=picker('lp-timer','Таймер сна',[[0,'Таймер сна'],...numbers([5,10,15,30,45,60,90],'мин')],0);
   let alarm;
   timer.onchange=()=>{
     clearTimeout(alarm);
     if(Number(timer.value))alarm=setTimeout(()=>{
-      timer.value='0';
+      timer.value='0';timer.dispatchEvent(new Event('change'));
       if(window.isLibertyJamGuest?.())document.getElementById('jam-leave').click();
       else window.handleMediaAction('pause');
     },Number(timer.value)*60000);
@@ -108,6 +141,7 @@
     location.reload();
   }
   window.plusEvent=(kind,value)=>{
+    if(kind==='power')$('power').textContent=value;
     if(kind==='history'){
       $('history').replaceChildren();
       for(const r of JSON.parse(value)){
@@ -121,6 +155,13 @@
     if(kind==='status'){$('status').textContent=value;if(/ошибка|не удалось|не удалась/i.test(value))log(value);}
     if(kind==='restore'){try{restore(value)}catch(_){$('status').textContent='Файл настроек не подходит';}}
   };
+  const refreshPower=()=>{if(!document.hidden)invoke('power')};
+  $('details').onclick=()=>invoke('details');
+  $('battery').onclick=()=>invoke('battery');
+  document.addEventListener('visibilitychange',refreshPower);
+  window.addEventListener('focus',refreshPower);
+  document.querySelector('[data-target="view-settings"]')?.addEventListener('click',refreshPower);
+  refreshPower();
   $('check').onclick=()=>{$('install').hidden=true;$('status').textContent='Проверяем релизы…';api?.check()};
   $('install').onclick=()=>{$('status').textContent='Загружаем и проверяем APK…';api?.installUpdate()};
   $('save').onclick=()=>api?.settings(backup());

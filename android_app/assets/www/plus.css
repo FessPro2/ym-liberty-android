@@ -22,3 +22,14 @@
 @keyframes liberty-art{0%,100%{scale:1}50%{scale:1.035}}
 html.lp-motion #full-player.is-playing:not(.lyrics-mode) :is(#full-cover,#track-spectrum){animation:liberty-art 9s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){html.lp-motion #full-player.is-playing :is(#full-cover,#track-spectrum){animation:none!important}}
+
+#view-settings .lp .lp-choice{cursor:pointer;min-height:46px;min-width:110px;touch-action:manipulation;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.lp-choice::after{content:'';border:solid currentColor;border-width:0 2px 2px 0;width:6px;height:6px;transform:rotate(45deg);margin:0 4px 4px 0}
+#lp-picker{background:var(--surface-color,#202124);color:var(--text-primary,#fff);border:1px solid var(--theme-line,#444);border-radius:22px;padding:0;width:min(90vw,380px);max-height:80vh;overflow:auto;overscroll-behavior:contain;margin:auto}
+#lp-picker::backdrop{background:rgb(0 0 0 / .62)}
+#lp-picker>div{padding:10px 14px}
+#lp-picker h3{font-size:18px;margin:12px 10px 14px}
+#lp-picker button{font:inherit;font-size:16px;text-align:left;width:100%;display:flex;align-items:center;justify-content:space-between;min-height:50px;padding:12px;border:0;border-radius:12px;background:transparent;color:inherit;touch-action:manipulation}
+#lp-picker button[aria-pressed=true],#lp-picker button:active{color:var(--accent-text);background:var(--surface-color-light,#333)}
+#lp-picker button[aria-pressed=true]::after{content:'✓'}
+#lp-picker button:last-child{justify-content:center;margin-top:8px;color:var(--text-secondary)}

@@ -4,7 +4,7 @@ const root='android_app/assets/www/';
 (async()=>{
  const browser=await chromium.launch({channel:'chrome'});
  try {
-  const page=await browser.newPage({viewport:{width:360,height:720}});
+  const page=await browser.newPage({hasTouch:true,viewport:{width:360,height:720}});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   // Real layout and styles, without loading the audio backend or external assets.
@@ -90,6 +90,25 @@ const root='android_app/assets/www/';
     localStorage.setItem('ym_token','private');
   });
   for(const name of ['car-library.js','plus.js'])await page.addScriptTag({content:fs.readFileSync(root+name,'utf8')});
+  await show();
+  await page.setViewportSize({width:360,height:720});
+  const pick=async(id,value)=>{
+    const field=page.locator('#'+id);
+    await field.tap({timeout:4000});
+    const menu=page.locator('#lp-picker[open]');
+    await menu.locator('[data-value="'+value+'"]').tap({timeout:4000});
+    assert.equal(await menu.count(),0);
+    assert.equal(await field.evaluate(b=>b.value),value);
+    if(id!=='lp-timer')assert.equal(await page.evaluate(k=>localStorage.getItem(k),id),value);
+  };
+  for(const [id,value] of Object.entries({lp_skip:'15',lp_buffer:'5',lp_style:'circle',lp_color:'#80eaff',lp_opacity:'75',lp_sensitivity:'150','lp-timer':'10'}))await pick(id,value);
+  await pick('lp-timer','0');
+  await page.locator('#lp_style').tap();
+  await page.locator('#lp-picker button:last-child').tap();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('lp_style')),'circle');
+  console.log('Settings touch selection, persistence and cancellation passed');
+  await page.evaluate(()=>document.querySelector('#full-player').style.display='flex');
+  await page.setViewportSize({width:1280,height:720});
   for(const [key,expected] of [['lib:liked',1],['lib:recent',3],['lib:offline',2],['lib:lists',4]]){
     assert.equal(await page.evaluate(async k=>{
       await libCar(k);if(k==='lib:lists')await libCar(catalog[0][0]);

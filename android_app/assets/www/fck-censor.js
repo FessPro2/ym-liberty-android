@@ -381,7 +381,7 @@ function installFckCatalog(client) {
     await FckCatalog.ready();
     const replacement=FckCatalog.audioFor(id);
     if(typeof FckLocal!=='undefined'&&FckLocal.custom(id)&&(!replacement||Number(args[1])===1000&&!['flac','flac-mp4'].includes(replacement.codec)))throw Error('Для локального трека нет аудио в выбранном формате');
-    const result=replacement && (Number(args[1])!==1000 || replacement.codec==='flac') ? {...replacement,streamUrl:replacement.url,isLiberty:true} : await stream.call(this,id,...args);
+    const result=replacement && (Number(args[1])!==1000 || ['flac','flac-mp4'].includes(replacement.codec)) ? {...replacement,streamUrl:replacement.url,isLiberty:true} : await stream.call(this,id,...args);
     const source=result.isLiberty ? (replacement?.source || 'FckCensorData') : 'yandex';
     FckCatalog.selected.set(FckCatalog.id(id),source);
     return {...result,audioSource:source,codec:result.codec || (result.isLiberty ? 'mp3' : '')};

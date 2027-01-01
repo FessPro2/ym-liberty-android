@@ -225,10 +225,17 @@
     const data={id:trackId(state.currentTrack),position:Math.round((activePlayer.currentTime||0)*1000),
       duration:Math.round((activePlayer.duration||0)*1000),now:info(state.currentTrack),playing:!!state.isPlaying,
       queue:state.queue.slice(start,start+30).map(t=>[...info(t),trackId(t),credits.get(t)||"",votes.get(t)?.size||0]),people:[myName(),...guests.map(g=>profiles.get(g)||"Гость")],receipts};
+    lastBackground=Date.now();
     bridge.publish(JSON.stringify(data));
     if (panel.open) display(data);
   }
   window.publishLibertyJam=publish;
+  let lastBackground=0;
+  window.jamBackgroundTick=()=>{
+    if(mode!=='host'||!document.hidden||Date.now()-lastBackground<850)return;
+    publish();
+  };
+  document.addEventListener('visibilitychange',()=>{if(mode==='host')publish()});
 
   const nearby=new Map();
   let bt=false, selected='', retryTimer, rescan, recovering=false, wifiHost='', btHost='', wifiDown=false, btDown=false;
@@ -600,7 +607,7 @@
       mode='host';
       members('');
       layout();publish();
-      ticker=setInterval(publish,420);
+      ticker=setInterval(()=>{if(!document.hidden || Date.now()-lastBackground>=1800)publish()},420);
     } else if (type==='count' && mode==='host') {
       if (guests.join(', ')!==value) members(value);
       $('status').textContent=hostTitle()+(value?' · звук на этом устройстве':' · ждём гостей');

@@ -859,19 +859,54 @@ const streamCache = new Map(); // id -> Promise<{ streamUrl, ... }>
 let preloadedTrack = null;     // { id, streamUrl, ... }
 let preloadPromise = null;
 
+const playbackQuality=()=>localStorage.getItem('ym_audio_quality')||'320';
+let flacRegistry,flacFiles=new Map();
+function downloadedFlac(id){
+  const bridge=window.AndroidBridge;
+  if(!bridge?.getDownloadedTrackUrl)return;
+  try{
+    const raw=localStorage.getItem(DOWNLOADED_TRACKS_KEY)||'[]';
+    if(raw!==flacRegistry){
+      const files=new Map(),seen=new Set();
+      for(const row of JSON.parse(raw)){
+        if(!row?.fileName||seen.has(row.fileName))continue;
+        seen.add(row.fileName);
+        if(!row.toCache && ['flac','flac-mp4'].includes(row.codec) && !files.has(String(row.id)))files.set(String(row.id),row);
+      }
+      flacFiles=files;flacRegistry=raw;
+    }
+    const row=flacFiles.get(id);
+    if(!row || Boolean(row.isLiberty)!==Boolean(FckCatalog.audioFor(id)))return;
+    const streamUrl=bridge.getDownloadedTrackUrl(row.fileName);
+    if(streamUrl)return {streamUrl,codec:row.codec,audioSource:row.audioSource,isLiberty:row.isLiberty};
+  }catch(_){}
+}
+let streamOwner;
 async function fetchTrackStream(id, forceRefresh = false, qualityOverride = null) {
   const idStr = String(id);
-  const cacheKey = `${idStr}:${qualityOverride || localStorage.getItem('ym_audio_quality') || '320'}`;
+  const quality=String(qualityOverride||playbackQuality());
+  if(streamOwner!==state.token){streamCache.clear();streamCacheTimes.clear();streamOwner=state.token;}
+  if(!forceRefresh && quality==='1000'){
+    const file=downloadedFlac(idStr);
+    if(file)return file;
+  }
+  const cacheKey = idStr+':'+quality;
   if (!forceRefresh && streamCache.has(cacheKey) && Date.now() - (streamCacheTimes.get(cacheKey) || 0) < 15 * 60 * 1000) {
     return streamCache.get(cacheKey);
   }
-  const p = YandexClient.getStreamUrl(idStr, state.token, qualityOverride);
+  const p = YandexClient.getStreamUrl(idStr, state.token, quality);
+  if(streamCache.size>=64 && !streamCache.has(cacheKey)){
+    const first=streamCache.keys().next().value;
+    streamCache.delete(first);streamCacheTimes.delete(first);
+  }
   streamCache.set(cacheKey, p);
   streamCacheTimes.set(cacheKey, Date.now());
   try {
-    return await p;
+    const result=await p;
+    if(!result?.streamUrl && streamCache.get(cacheKey)===p){streamCache.delete(cacheKey);streamCacheTimes.delete(cacheKey);}
+    return result;
   } catch(e) {
-    streamCache.delete(cacheKey);
+    if(streamCache.get(cacheKey)===p){streamCache.delete(cacheKey);streamCacheTimes.delete(cacheKey);}
     throw e;
   }
 }
@@ -981,8 +1016,32 @@ function getNextTrack() {
 }
 
 let preloadTimer = null;
+let pendingFlac=null;
+function bufferAhead(p){
+  const t=p.currentTime||0;
+  for(let i=0;i<p.buffered.length;i++)if(p.buffered.start(i)<=t+.05 && p.buffered.end(i)>t)return p.buffered.end(i)-t;
+  return 0;
+}
+function startBufferedFlac(){
+  const job=pendingFlac;
+  if(!job)return;
+  if(job.req!==playbackRequestId || job.player!==preloadPlayer || job.track!==preloadedTrack ||
+     playbackQuality()!=='1000' || state.mediaStopped || window.isLibertyJamGuest?.()){
+    pendingFlac=null;return;
+  }
+  if(activePlayer.paused || activePlayer.seeking || isCrossfading)return;
+  const left=activePlayer.duration-activePlayer.currentTime;
+  if(!(left<=15) && bufferAhead(activePlayer)<4)return;
+  pendingFlac=null;
+  job.load();
+}
 function schedulePreloadNextTrack(delayMs = 500) {
   if (preloadTimer) clearTimeout(preloadTimer);
+  if(playbackQuality()==='1000'){
+    preloadTimer=null;
+    preloadNextTrack();
+    return;
+  }
   preloadTimer = setTimeout(() => {
     preloadTimer = null;
     preloadNextTrack();
@@ -1020,12 +1079,18 @@ async function preloadNextTrack() {
       fetchMoreVibeTracks().catch(() => {});
     }
 
-    if (state.queueIndex + 3 >= state.queue.length) await extendArtistPlayback();
+    if (state.queueIndex + 3 >= state.queue.length) {
+      const more=extendArtistPlayback();
+      if(state.queueIndex+1>=state.queue.length)await more;
+    }
+    if(reqAtStart!==playbackRequestId || targetPlayer!==preloadPlayer || isCrossfading || window.isLibertyJamGuest?.())return;
+    const quality=playbackQuality();
     const nextTrack = getNextTrack();
     if (!nextTrack || !nextTrack.id) return;
     const nextId = String(nextTrack.id);
 
-    if (preloadedTrack && String(preloadedTrack.id) === nextId && preloadPlayer.src) {
+    if (preloadedTrack?.quality===quality && String(preloadedTrack.id)===nextId && !preloadPlayer.error &&
+        (preloadedTrack.streamUrl || preloadPromise)) {
       return;
     }
 
@@ -1052,8 +1117,10 @@ async function preloadNextTrack() {
       img.src = coverUrl;
     }
 
-    preloadedTrack = {
-      id: nextId,
+    pendingFlac=null;
+    if(targetPlayer.src){targetPlayer.pause();targetPlayer.removeAttribute('src');targetPlayer.load();}
+    const candidate=preloadedTrack = {
+      quality, id: nextId,
       title: nextTrack.title || 'Track',
       artist: artist,
       cover: coverUrl,
@@ -1066,19 +1133,22 @@ async function preloadNextTrack() {
 
     preloadPromise = (async () => {
       const data = nextTrack.offlineUrl ? {streamUrl:nextTrack.offlineUrl,isLiberty:nextTrack.isLiberty,audioSource:nextTrack.audioSource} : await fetchTrackStream(nextId);
-      if (reqAtStart !== playbackRequestId || targetPlayer !== preloadPlayer) return;
+      if (reqAtStart !== playbackRequestId || targetPlayer !== preloadPlayer || candidate!==preloadedTrack ||
+          quality!==playbackQuality() || window.isLibertyJamGuest?.())return;
       if (data && data.streamUrl && preloadedTrack && preloadedTrack.id === nextId) {
         preloadedTrack.streamUrl = data.streamUrl;
         preloadedTrack.isLiberty = Boolean(data.isLiberty);
         preloadedTrack.audioSource = data.audioSource;
-        targetPlayer.pause();
-        targetPlayer.currentTime = 0;
-        targetPlayer.volume = 1;
-        targetPlayer.src = data.streamUrl;
-        targetPlayer.load(); // Buffers beginning of the next track!
+        const load=()=>{
+          targetPlayer.volume=1;targetPlayer.src=data.streamUrl;targetPlayer.load();
+        };
+        if(quality==='1000' && /^https?:/.test(data.streamUrl)){
+          pendingFlac={req:reqAtStart,player:targetPlayer,track:candidate,load};
+          startBufferedFlac();
+        }else load();
       }
     })();
-    await preloadPromise;
+    try{await preloadPromise;}finally{if(candidate===preloadedTrack)preloadPromise=null;}
   } catch (err) {
     console.warn("Preload next track warning:", err.message);
   }
@@ -1120,7 +1190,7 @@ function checkAndTriggerCrossfade() {
 
   const remaining = activePlayer.duration - activePlayer.currentTime;
   if (remaining <= crossfadeSec && remaining > 0.4) {
-    if (preloadedTrack && preloadPlayer && preloadPlayer.src && preloadPlayer.readyState >= 2) {
+    if (preloadedTrack?.quality===playbackQuality() && preloadedTrack.streamUrl && preloadPlayer.src && !preloadPlayer.error && preloadPlayer.readyState >= 2) {
       startCrossfade(remaining);
     }
   }
@@ -1647,6 +1717,7 @@ async function playTrack(id, title, artist, cover, explicit, isLiberty, artistId
   if (state.queue[state.queueIndex]?.playNext && String(state.queue[state.queueIndex].id) === idStr) delete state.queue[state.queueIndex].playNext;
   state.mediaStopped = false;
   const playbackRequest = ++playbackRequestId;
+  pendingFlac=null;
   rawTrack = rawTrack || state.queue.find(track => String(track.id) === idStr);
   if(!rawTrack?.offlineUrl){
     const current=FckCatalog.present({id:idStr,title,artists:artist,coverUri:cover,explicit,artistId,...(rawTrack?{track:rawTrack,originalTrack:rawTrack.originalTrack,albumContextId:rawTrack.albumContextId}:{})});
@@ -1690,14 +1761,14 @@ async function playTrack(id, title, artist, cover, explicit, isLiberty, artistId
   }
   
   // Check if this track was preloaded and ready in preloadPlayer
-  if (preloadedTrack && String(preloadedTrack.id) === idStr) {
+  if (preloadedTrack?.quality===playbackQuality() && String(preloadedTrack.id) === idStr) {
     try {
       if (!preloadedTrack.streamUrl && preloadPromise) {
         await preloadPromise;
         if (playbackRequest !== playbackRequestId) return;
       }
       
-      if (preloadPlayer.src && preloadedTrack.streamUrl && !preloadPlayer.error) {
+      if (preloadPlayer.src && preloadedTrack?.quality===playbackQuality() && preloadedTrack.streamUrl && !preloadPlayer.error) {
         const oldPlayer = activePlayer;
         const nextPlayer = preloadPlayer;
         oldPlayer.pause();
@@ -2695,8 +2766,11 @@ function bindAudioPlayerEvents(player) {
     syncNativeMedia(state.currentTrack?.title, state.currentTrack?.artist, false, (activePlayer.currentTime || 0) * 1000, (activePlayer.duration || 0) * 1000, state.currentTrack?.cover);
     if (typeof scheduleAccountStatsSync === 'function') scheduleAccountStatsSync();
   });
+  player.addEventListener('progress',()=>{if(player===activePlayer && pendingFlac)startBufferedFlac();});
   player.addEventListener('timeupdate', (e) => {
     if (e.target !== activePlayer) return;
+    if(pendingFlac)startBufferedFlac();
+    if(document.hidden)window.jamBackgroundTick?.();
     if (typeof recordListeningProgress === 'function') recordListeningProgress();
     if (!window.isLibertyJamGuest?.()) checkAndTriggerCrossfade();
     updateProgress();
@@ -6343,6 +6417,11 @@ function initEqualizerAndQualityUI() {
   if (qualitySelect) {
     qualitySelectWidget = setupYmSelect(qualitySelect, (q) => {
       localStorage.setItem('ym_audio_quality', q);
+      if(!isCrossfading && preloadedTrack && preloadedTrack.quality!==String(q)){
+        pendingFlac=null;preloadedTrack=null;preloadPromise=null;
+        preloadPlayer.pause();preloadPlayer.removeAttribute('src');preloadPlayer.load();
+        if(state.isPlaying)schedulePreloadNextTrack(0);
+      }
       if (qualityLabel) qualityLabel.textContent = qualityText(q);
       showToast(`Качество звука: ${qualityText(q)}`, 'bi-check2-circle');
     });
