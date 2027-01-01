@@ -176,7 +176,7 @@ public final class JamBridge {
     @JavascriptInterface public String speaker(){
         try{
             android.media.AudioManager audio=(android.media.AudioManager)view.getContext().getSystemService(Context.AUDIO_SERVICE);
-            for(android.media.AudioDeviceInfo d:audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUT))
+            for(android.media.AudioDeviceInfo d:audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS))
                 if(d.getType()==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || d.getType()==26)
                     return d.getProductName().toString();
         }catch(Exception ignored){}
@@ -263,6 +263,30 @@ public final class JamBridge {
         discovery.start();
     }
 
+    private String boundAddress="";
+    private synchronized void monitorLan(int id){
+        if(id!=generation)return;
+        try{
+            InterfaceAddress link=lan();
+            String address=link==null?"":link.getAddress().getHostAddress();
+            if(!address.equals(boundAddress)){
+                boundAddress=address;
+                if(discovery!=null){discovery.close();discovery=null;}
+                if(room!=null){room.close();room=null;}
+                if(lock!=null){try{lock.release();}catch(Exception ignored){}lock=null;}
+                channel(id,false,"count","");
+                if(link!=null){
+                    room=new JamRoom(link.getAddress(),link.getNetworkPrefixLength(),null,(type,value)->{
+                        if("host".equals(type))advertise(id,link,value);
+                        else channel(id,false,type,value);
+                    });
+                    room.access=access(id);room.startHost();
+                }else emit(id,"error","wifi");
+            }
+        }catch(Exception ignored){boundAddress="";}
+        main.postDelayed(()->monitorLan(id),10000);
+    }
+
     @JavascriptInterface public synchronized void start(String invite) {
         leave();
         final int id=generation;
@@ -270,11 +294,13 @@ public final class JamBridge {
         if(host){
             roomLabel=String.format(Locale.ROOT,"%04X",new java.security.SecureRandom().nextInt(65536));
             main.post(()->startRadio(id,"",true));
+            main.postDelayed(()->monitorLan(id),10000);
         }
         try {
             InterfaceAddress link=lan();
             if (link==null) { emit(id,"error","wifi");return; }
 
+            boundAddress=link.getAddress().getHostAddress();
             room=new JamRoom(link.getAddress(),link.getNetworkPrefixLength(),
                 host?null:invite,(type,data)->{
                     if ("host".equals(type)) advertise(id,link,data);
@@ -287,6 +313,7 @@ public final class JamBridge {
 
     @JavascriptInterface public synchronized void leave() {
         generation++;
+        boundAddress="";
         gate=null;requests.clear();
         wifiGuests=btGuests="";
         waiting=-1;

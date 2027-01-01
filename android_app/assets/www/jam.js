@@ -304,6 +304,9 @@
     $('searching').textContent='Доступные джемы';
   }
   panel.addEventListener('close',()=>{if (!mode && !panel.open) stopScan();});
+  document.addEventListener('visibilitychange',()=>{
+    if(!mode && panel.open){if(document.hidden)stopScan();else scan();}
+  });
   $('refresh').onclick=()=>{bridge?.retryPermission?.();btDown=wifiDown=false;scan();};
 
   function layout() {
@@ -578,7 +581,7 @@
       leave('Ведущий недоступен. Проверьте соединение.');return;
     }
     if ((type==='host'||type==='btHost') && (mode==='creating'||mode==='host')) {
-      if(type==='btHost')btHost=value;else wifiHost=value;
+      if(type==='btHost'){btHost=value;btDown=false;}else{wifiHost=value;wifiDown=false;}
       $('status').textContent=hostTitle()+' · '+(guests.length?'звук у вас':'ждём гостей');
       $('invite').dataset.host=hostTitle();
       if(mode==='host'){members(guests.join(', '));return;}

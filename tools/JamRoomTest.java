@@ -77,6 +77,22 @@ public final class JamRoomTest {
                 if(!"REMOVED".equals(removed.exchange("play")) || !received.isEmpty())throw new AssertionError("removed guest admitted");
             }
         }
+        try(JamRoom host=new JamRoom(local,8,null,(kind,data)->{
+            if(kind.equals("host"))invites.offer(data);
+            if(kind.equals("command"))received.offer(data);
+        })){
+            host.access=new JamRoom.Access(identity,trust,(t,v)->{});
+            host.publish("safe");host.startHost();
+            String code=invites.poll(4,TimeUnit.SECONDS);
+            try(JamRoom guest=new JamRoom(local,8,code,(kind,data)->{})){
+                guest.access=gate;
+                if(!"WAIT".equals(guest.exchange("play"))||!received.isEmpty())throw new AssertionError("pending control");
+                host.access.approve(user[0],true,false);
+                if(!"safe".equals(guest.exchange("play")) || !(user[0]+" play").equals(received.poll()))throw new AssertionError("signed guest");
+                host.access.approve(user[0],false,false);
+                if(!"REMOVED".equals(guest.exchange("next")))throw new AssertionError("kick");
+            }
+        }
         System.out.println("Jam transport tests passed");
     }
 }
