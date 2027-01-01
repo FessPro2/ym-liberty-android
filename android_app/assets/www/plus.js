@@ -47,6 +47,32 @@
     };
     return button;
   }
+  const looks={classic:'Классика',disc:'Винил',night:'Неон',paper:'Минимал'};
+  fields.lp_look=Object.keys(looks);
+  const lookSheet=document.createElement('dialog');
+  lookSheet.id='lp-looks-dialog';
+  lookSheet.setAttribute('aria-label','Стиль плеера');
+  lookSheet.innerHTML='<h3>Стиль плеера</h3><div class="lp-style-grid"></div><button type="button">Закрыть</button>';
+  document.body.append(lookSheet);
+  const panels=[$('styles'),lookSheet.querySelector('div')];
+  function applyLook(key){
+    document.documentElement.dataset.playerLook=key;
+    for(const panel of panels)for(const card of panel.children)
+      card.setAttribute('aria-pressed',String(card.dataset.look===key));
+    window.dispatchEvent(new Event('spectrum-options'));
+  }
+  for(const panel of panels)for(const [key,title] of Object.entries(looks)){
+    const card=document.createElement('button');
+    card.type='button';card.dataset.look=key;
+    card.innerHTML='<span class="lp-sample" aria-hidden="true"><i></i><b></b></span><span></span>';
+    card.lastChild.textContent=title;
+    card.onclick=()=>{set('look',key);applyLook(key);if(lookSheet.open)lookSheet.close()};
+    panel.append(card);
+  }
+  applyLook(fields.lp_look.includes(get('look'))?get('look'):'classic');
+  $('look').onclick=()=>{if(!lookSheet.open)lookSheet.showModal()};
+  lookSheet.lastChild.onclick=()=>lookSheet.close();
+  lookSheet.onclick=e=>{if(e.target===lookSheet)lookSheet.close()};
   function option(section,k,title,choices,def){
     const row=document.createElement('label');
     row.className='setting-item';
@@ -61,7 +87,13 @@
       set(k,choices?field.value:Number(field.checked));configure();
       window.dispatchEvent(new Event('spectrum-options'));
     };
-    row.append(name,field);$(section).append(row);
+    if(choices)row.append(name,field);
+    else{
+      const wrapper=document.createElement('span');wrapper.className='switch';
+      const slider=document.createElement('span');slider.className='slider round';
+      wrapper.append(field,slider);row.append(name,wrapper);
+    }
+    $(section).append(row);
   }
   const numbers=(list,unit)=>list.map(n=>[n,n+' '+unit]);
   option('audio','normalize','Выравнивание громкости');

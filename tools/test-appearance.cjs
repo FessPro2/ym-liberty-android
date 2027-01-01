@@ -10,7 +10,7 @@ const root='android_app/assets/www/';
   // Real layout and styles, without loading the audio backend or external assets.
   await page.route('**/*',route=>{
     const file=new URL(route.request().url()).pathname.slice(1);
-    if (!['appearance.js','index.html','app.css','plus.css','jam.css','appearance.css'].includes(file)) return route.abort();
+    if (!['cover-placeholder.svg','appearance.js','index.html','app.css','plus.css','jam.css','appearance.css'].includes(file)) return route.abort();
     return route.fulfill({path:root+file});
   });
   const url='https://liberty.test/index.html';
@@ -94,10 +94,10 @@ const root='android_app/assets/www/';
   await page.setViewportSize({width:360,height:720});
   const likes=page.locator('#lp_cacheLikes');
   assert.equal(await likes.isChecked(),true);
-  await page.locator('#lp_cacheLikes + .slider').tap({timeout:4000});
+  await likes.tap({timeout:4000});
   assert.equal(await page.evaluate(()=>localStorage.getItem('lp_cacheLikes')),'0');
   assert.equal(await likes.isChecked(),false);
-  await page.locator('#lp_cacheLikes + .slider').tap({timeout:4000});
+  await likes.tap({timeout:4000});
   assert.equal(await page.evaluate(()=>localStorage.getItem('lp_cacheLikes')),'1');
   const pick=async(id,value)=>{
     const field=page.locator('#'+id);
@@ -114,6 +114,22 @@ const root='android_app/assets/www/';
   await page.locator('#lp-picker button:last-child').tap();
   assert.equal(await page.evaluate(()=>localStorage.getItem('lp_style')),'circle');
   console.log('Settings touch selection, persistence and cancellation passed');
+  await page.locator('#lp-styles [data-look="night"]').tap({timeout:4000});
+  assert.equal(await page.evaluate(()=>localStorage.getItem('lp_look')),'night');
+  await page.evaluate(()=>{document.querySelector('#full-player').style.display='';document.querySelector('#btn-lyrics').classList.remove('hidden')});
+  for(const [width,height] of [[360,720],[800,390]]){
+    await page.setViewportSize({width,height});
+    for(const style of ['disc','night','paper','classic']){
+      await page.locator('#lp-look').tap({timeout:4000});
+      await page.locator('#lp-looks-dialog [data-look="'+style+'"]').tap({timeout:4000});
+      assert.equal(await page.evaluate(()=>document.documentElement.dataset.playerLook),style);
+      assert.ok(await page.evaluate(()=>['btn-full-play','btn-queue','btn-lyrics','lp-look','full-cover'].every(id=>{
+        const r=document.getElementById(id).getBoundingClientRect();
+        return r.width>0 && r.height>0 && r.left>=-1 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1 && r.top>=-1;
+      })),style+' layout '+width);
+    }
+  }
+  console.log('Four player presets and in-player touch controls passed');
   await page.evaluate(()=>document.querySelector('#full-player').style.display='flex');
   await page.setViewportSize({width:1280,height:720});
   for(const [key,expected] of [['lib:liked',1],['lib:recent',3],['lib:offline',2],['lib:lists',4]]){

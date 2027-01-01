@@ -26,6 +26,8 @@
     const width=cover.offsetWidth,height=cover.offsetHeight;
     if(!width||!height)return;
     w=width;h=style==='circle'||style==='pulse'?height:Math.round(height*.285);
+    canvas.style.setProperty('--disc-radius',(Math.min(width,height)/2-9)+'px');
+    canvas.style.setProperty('--disc-y',(h-height/2)+'px');
     const scale=Math.min(2,window.devicePixelRatio||1);
     canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
     Object.assign(canvas.style,{left:cover.offsetLeft+'px',top:(cover.offsetTop+height-h)+'px',
