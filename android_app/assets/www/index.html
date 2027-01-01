@@ -403,7 +403,7 @@
           <div id="mini-title" class="mini-title">Track Title</div>
           <div id="mini-artist" class="mini-artist">Artist</div>
         </div>
-        <div class="mini-controls">
+        <div class="mini-controls"><button type="button" class="jam-open" id="mini-jam" aria-label="Открыть джем"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.3"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6"/></svg></button>
           <button id="mini-btn-play" class="icon-btn" aria-label="Продолжить"><svg class="player-glyph" aria-hidden="true"><use href="player-icons.svg#play"></use></svg></button>
           <button id="mini-btn-next" class="icon-btn" aria-label="Следующий трек"><svg class="player-glyph" aria-hidden="true"><use href="player-icons.svg#next"></use></svg></button>
         </div>
@@ -689,30 +689,31 @@
     </div>
 
     <dialog id="jam" aria-labelledby="jam-title">
-      <header><h2 id="jam-title">Джем</h2><button id="jam-hide" aria-label="Свернуть">×</button></header>
+      <header><h2 id="jam-title"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.3"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6"/></svg> Джем</h2><button id="jam-hide" aria-label="Свернуть"><svg aria-hidden="true" width="30" height="30"><use href="player-icons.svg#down"></use></svg></button></header>
       <p id="jam-status" role="status">Подключитесь к одной сети Wi-Fi. Звук только у ведущего.</p>
       <div id="jam-start">
-        <button class="accent" id="jam-create">Начать джем</button>
+        <h3>Слушайте вместе</h3><button class="accent" id="jam-create">Начать джем</button>
         <small>Любой в этой сети сможет войти и управлять музыкой. Запускайте джем только в доверенной сети.</small>
         <div class="jam-row"><span id="jam-searching" role="status"></span><button id="jam-refresh">Обновить</button></div>
         <div id="jam-rooms"></div>
       </div>
-      <div id="jam-invite" hidden></div>
+      <details id="jam-invite" hidden><summary id="jam-members">Участники</summary><div id="jam-devices"></div></details>
       <div id="jam-live" hidden>
         <section id="jam-playing">
-          <small>Сейчас играет</small>
-          <strong id="jam-track"></strong><span id="jam-artist"></span>
+          <div class="jam-now"><img id="jam-art" src="cover-placeholder.svg" alt=""><div><small>Сейчас играет</small>
+          <strong id="jam-track"></strong><span id="jam-artist"></span></div></div>
           <input id="jam-position" aria-label="Перемотка" type="range" min="0" max="1" value="0" style="width:100%">
-          <div class="jam-row">
-            <button data-command="prev">Назад</button>
-            <button id="jam-toggle" class="accent" data-command="play">Играть</button>
-            <button data-command="next">Дальше</button>
+          <div class="jam-time"><small id="jam-elapsed">0:00</small><small id="jam-total">0:00</small></div>
+          <div class="jam-controls">
+            <button data-command="prev" aria-label="Предыдущий трек"><svg aria-hidden="true" width="30" height="30"><use href="player-icons.svg#previous"></use></svg></button>
+            <button id="jam-toggle" class="accent" data-command="play" aria-label="Играть"><svg aria-hidden="true" width="30" height="30"><use href="player-icons.svg#play"></use></svg></button>
+            <button data-command="next" aria-label="Следующий трек"><svg aria-hidden="true" width="30" height="30"><use href="player-icons.svg#next"></use></svg></button>
           </div>
         </section>
         <p id="jam-note" role="status"></p>
-        <form id="jam-find"><input type="search" aria-label="Поиск музыки" placeholder="Трек или исполнитель" maxlength="160" required><button>Найти</button></form>
+        <form id="jam-find"><input type="search" aria-label="Поиск музыки" placeholder="Что добавим?" maxlength="160" required><button>Найти</button></form>
         <div id="jam-results"></div>
-        <h3>Дальше в очереди</h3>
+        <h3>Общая очередь <small id="jam-count"></small></h3>
         <div id="jam-list"></div>
       </div>
       <button id="jam-leave" hidden>Выйти</button>

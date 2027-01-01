@@ -2,7 +2,7 @@
 (() => {
   const themes = [
     // key, label, background, panel, highlight, suggested accent
-    ['graphite','Графит','#0b0c0f','#1c1e23','#363944','#ffffff'],
+    ['graphite','Графит','#121212','#202020','#383838','#1db954'],
     ['oled','AMOLED','#000000','#101010','#252525','#ffffff'],
     ['midnight','Полночь','#070d21','#131f40','#2c447e','#85baff'],
     ['ocean','Океан','#031622','#0b2b3c','#10516c','#60e1ff'],

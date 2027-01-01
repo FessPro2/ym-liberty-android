@@ -36,6 +36,8 @@ for (const [width,height] of [[320,680],[800,390],[360,720]]) {
   assert.ok(jam && menu && jam.x>=0 && jam.x+jam.width<=menu.x && menu.x+menu.width<=width);
 }
 await p.click('#player-jam');await p.click('#jam-create');
+await p.evaluate(()=>ymJamEvent('count','192.168.1.3, 192.168.1.4'));
+assert.equal(await p.locator('#jam-devices div').count(),3);
 await p.fill('#jam-find input','song');await p.click('#jam-find button');await p.click('#jam-results button');
 assert.deepEqual(await p.evaluate(()=>[state.queue.length,state.queueIndex,getNextTrack().id,data.queue[0][0],state.queue[6].id]),[51,4,123,'Music',6]);
 await p.evaluate(()=>{
@@ -66,6 +68,32 @@ await p.fill('#jam-find input','song');await p.click('#jam-find button');await p
 assert.match(await p.evaluate(()=>sent.at(-1)),/^add:123:/);
 assert.deepEqual(await p.evaluate(()=>sent.slice(-3,-1)),['pause','next']);
 assert.equal(await p.evaluate(()=>document.querySelector('#jam').scrollWidth<=document.querySelector('#jam').clientWidth),true);
+await p.evaluate(()=>{
+  Object.assign(window,{dom:{fullLyricsLines:document.createElement('div')},lyricsUserScrolledAt:0,
+    LYRICS_AUTOSCROLL_PAUSE_MS:5000,updateMediaSessionPosition(){},lastAudioSampleTime:0});
+  document.querySelector('#jam').appendChild(dom.fullLyricsLines);
+  Object.assign(state,{lyricsOpen:true,lyricsTrackId:'458',lyricsLines:[
+    {time:0,text:'start'},{time:12.375,text:'middle'},{time:null,text:'plain'},{meta:'verse'}]});
+});
+for (const name of ['formatTime','renderLyrics','updateLyricsHighlight','handleMediaSeek']) {
+  const start=app.indexOf(name==='handleMediaSeek'?'window.handleMediaSeek = function':'function '+name+'(');
+  assert.ok(start>=0);
+  await p.addScriptTag({content:app.slice(start,app.indexOf('\n}',start)+2)});
+}
+await p.evaluate(()=>renderLyrics());
+assert.equal(await p.locator('button.lyric-line').count(),2);
+await p.click('button.lyric-line[data-index="1"]');
+assert.deepEqual(await p.evaluate(()=>[sent.at(-1),streams,activePlayer.paused]),['seek:12375',0,true]);
 await p.click('#jam-leave');assert.equal(await p.evaluate(()=>playerA.muted||playerB.muted),false);
+assert.deepEqual(await p.evaluate(()=>{
+  const lines=dom.fullLyricsLines.querySelectorAll('button');
+  lines[1].click();
+  const result=[activePlayer.currentTime,state.lyricsActiveIndex,activePlayer.paused];
+  lines[0].click();
+  result.push(activePlayer.currentTime,state.lyricsActiveIndex);
+  state.currentTrack={id:'999'};
+  lines[1].click();
+  return [...result,activePlayer.currentTime];
+}),[12.375,1,true,0,0,0]);
 assert.deepEqual(errors,[]);console.log('Jam UI tests passed')
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

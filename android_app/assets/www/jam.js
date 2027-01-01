@@ -11,7 +11,7 @@
   const trackId = t => String(t?.id || '');
   const valid = id => /^[1-9][0-9]{0,15}$/.test(id);
 
-  function row(parent, title, artist, add) {
+  function row(parent, title, artist, add, id) {
     const song = document.createElement('div'), label = document.createElement('div');
     song.className='jam-row song';
     label.className='jam-info';
@@ -19,6 +19,21 @@
       const field=document.createElement(tag);
       field.textContent=clean(value);
       label.appendChild(field);
+    }
+    if (!add) {
+      const index=document.createElement('small');
+      index.textContent=String(parent.children.length+1);
+      song.append(index);
+      if (valid(id)) {
+        const jump=document.createElement('button');
+        jump.className='jam-jump';
+        jump.type='button';
+        jump.onclick=()=>send('select:'+id);
+        jump.append(label);
+        song.append(jump);
+        parent.append(song);
+        return;
+      }
     }
     song.appendChild(label);
     if (add) {
@@ -36,23 +51,54 @@
     parent.appendChild(song);
   }
 
+  function clock(ms) {
+    const n=Math.max(0,Math.floor(Number(ms)/1000)||0);
+    return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+  }
+  function progress() {
+    const slider=$('position');
+    $('elapsed').textContent=clock(slider.value);
+    slider.style.setProperty('--played',(slider.value/Math.max(1,slider.max)*100)+'%');
+  }
+  function artwork(src) {
+    const art=$('art');
+    const url=src||'cover-placeholder.svg';
+    if (art.getAttribute('src')!==url) art.setAttribute('src',url);
+  }
+  $('art').onerror=()=>artwork('');
+  let guests=[];
+  function members(addresses) {
+    guests=addresses?addresses.split(', ').slice(0,12):[];
+    $('members').textContent='Участники · '+(guests.length+1);
+    $('devices').replaceChildren();
+    [$('invite').dataset.host,...guests].forEach((name,i)=>{
+      const device=document.createElement('div');
+      device.textContent=(i?'Гость '+i:'Вы')+' · '+clean(name);
+      $('devices').append(device);
+    });
+  }
   function display(data) {
+    if(mode==='host') artwork(state.currentTrack?.cover);
+    $('total').textContent=clock(data.duration);
     const slider=$('position');
     slider.disabled=!(data.duration>0);
     if (!dragging) {
       slider.max=data.duration||1;
       slider.value=data.position||0;
+      progress();
     }
     $('track').textContent=clean(data.now?.[0]) || 'Выберите трек';
     $('artist').textContent=clean(data.now?.[1]);
-    $('toggle').textContent=data.playing?'Пауза':'Играть';
+    $('toggle').setAttribute('aria-label',data.playing?'Пауза':'Играть');
+    $('toggle').querySelector('use').setAttribute('href','player-icons.svg#'+(data.playing?'pause':'play'));
     $('toggle').dataset.command=data.playing?'pause':'play';
     const queue=Array.isArray(data.queue)?data.queue.slice(0,30):[];
     const key=JSON.stringify(queue);
     if (lastQueue!==key) {
       lastQueue=key;
       $('list').textContent=queue.length?'':'Очередь пуста';
-      for (const item of queue) row($('list'),item?.[0],item?.[1]);
+      $('count').textContent=queue.length||'';
+      for (const item of queue) row($('list'),item?.[0],item?.[1],null,String(item?.[2]||''));
     }
     if (request && Array.isArray(data.receipts)) {
       const result=data.receipts.find(r=>r[0]===request);
@@ -149,7 +195,7 @@
     mode=''; request=''; receipts=[]; lastQueue='';
     clearInterval(ticker);
     bridge?.leave();
-    $('invite').textContent='';
+    $('invite').open=false; artwork('');
     $('find').reset();
     $('results').textContent=''; $('list').textContent='';
     $('status').textContent=msg || 'Подключитесь к одной сети Wi-Fi. Звук только у ведущего.';
@@ -202,7 +248,7 @@
   }
 
   let dragging=false;
-  $('position').oninput=()=>{dragging=true;};
+  $('position').oninput=()=>{dragging=true;progress();};
   $('position').onchange=e=>{dragging=false;send('seek:'+Math.round(Number(e.target.value)));};
   $('position').onblur=()=>{dragging=false;};
 
@@ -227,6 +273,7 @@
     const changed=id!==target?.id;
     const refresh=changed || target?.playing!==data.playing;
     target={id,position,playing:data.playing===true,duration};
+    if (changed) artwork('');
     if (changed && id) {
       localTrack={id,title:clean(data.now?.[0]),artists:clean(data.now?.[1])};
       const current=localTrack;
@@ -236,7 +283,7 @@
       resolveTrack(id).then(t=>{
         if (current!==localTrack || target?.id!==id) return;
         const cover=FckCatalog.image(t.coverUri);
-        if (cover) show(cover);
+        if (cover) {artwork(cover);show(cover);}
       }).catch(()=>{});
     }
     if (id) mirrorQueue();
@@ -315,11 +362,12 @@
     if (type==='host' && mode==='creating') {
       mode='host';
       $('status').textContent='Вы ведущий · ждём гостей';
-      $('invite').textContent=value;
+      $('invite').dataset.host=value;members('');
       layout();publish();
       ticker=setInterval(publish,250);
     } else if (type==='count' && mode==='host') {
-      $('status').textContent=value?'Гости · '+value:'Вы ведущий · ждём гостей';
+      if (guests.join(', ')!==value) members(value);
+      $('status').textContent=value?'Вы ведущий · звук на этом устройстве':'Вы ведущий · ждём гостей';
     } else if (type==='guest' && (mode==='joining'||mode==='guest')) {
       if (mode==='joining') {
         window.handleMediaAction('pause');
@@ -339,7 +387,8 @@
     else if (type==='uncertain') say('Проверьте очередь. Ответ ведущего не получен.');
   };
 
-  document.querySelectorAll('.jam-open').forEach(button=>button.onclick=()=>{
+  document.querySelectorAll('.jam-open').forEach(button=>button.onclick=e=>{
+    e.stopPropagation();
     if (!panel.open) panel.showModal();
     scan();
     if (mode==='host') publish();

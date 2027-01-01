@@ -2774,6 +2774,7 @@ function updateProgress() {
       if (dom.timeCurrent) dom.timeCurrent.textContent=formatTime(remote.position/1000);
     }
     if (dom.timeTotal) dom.timeTotal.textContent=formatTime(remote.duration/1000);
+    updateLyricsHighlight();
     if (dom.miniProgress) dom.miniProgress.style.width=percent+'%';
     return;
   }
@@ -4122,8 +4123,27 @@ function renderLyrics() {
   }
 
   const frag = document.createDocumentFragment();
+  const trackId = state.lyricsTrackId;
   state.lyricsLines.forEach((ln, i) => {
-    const div = document.createElement('div');
+    const timed = ln.text && !ln.meta && Number.isFinite(ln.time) && ln.time >= 0;
+    const div = document.createElement(timed ? 'button' : 'div');
+    if (timed) {
+      div.type = 'button';
+      div.setAttribute('aria-label', formatTime(ln.time) + ' · ' + ln.text);
+      div.onclick = e => {
+        e.stopPropagation();
+        if (!state.lyricsOpen || trackId !== String(state.currentTrack?.id) ||
+            state.lyricsLines[i] !== ln) return;
+        const remote = window.jamRemote?.();
+        if (remote && remote.id !== trackId) return;
+        lyricsUserScrolledAt = 0;
+        window.handleMediaSeek(Math.round(ln.time * 1000));
+        if (!remote) {
+          updateLyricsHighlight();
+          window.publishLibertyJam?.();
+        }
+      };
+    }
     if (ln.meta) {
       div.className = 'lyric-line meta';
       div.textContent = ln.meta;
@@ -4273,13 +4293,14 @@ function updateLyricsHighlight() {
   if (!state.lyricsOpen || !state.lyricsLines || state.lyricsLines.length === 0) return;
   if (!activePlayer || typeof activePlayer.currentTime !== 'number') return;
 
-  const now = activePlayer.currentTime;
+  const remote = window.jamRemote?.();
+  const now = remote ? remote.position / 1000 : activePlayer.currentTime;
   let idx = -1;
   for (let i = 0; i < state.lyricsLines.length; i++) {
     const t = state.lyricsLines[i].time;
     if (t !== null && t <= now) idx = i;
   }
-  if (idx === state.lyricsActiveIndex || idx < 0) return;
+  if (idx === state.lyricsActiveIndex) return;
   state.lyricsActiveIndex = idx;
 
   if (!dom.fullLyricsLines) return;

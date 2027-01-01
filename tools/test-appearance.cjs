@@ -40,9 +40,11 @@ const root='android_app/assets/www/';
     for(const k of ['home','library','search','settings','mini','jam','queue'])
       assert.notEqual(after[k],baseline[k],k+' / '+after.theme);
   }
+  assert.equal(baseline.play,'rgb(29, 185, 84)');
+  const beforeAccent=await get();
   await colors.nth(5).click();
   const after=await get();
-  for(const k of ['play','mini','nav','eq','sw']) assert.notEqual(after[k],baseline[k],k);
+  for(const k of ['play','mini','nav','eq','sw']) assert.notEqual(after[k],beforeAccent[k],k);
   assert.equal(after.play,'rgb(29, 185, 84)');
   await page.reload();await show();
   assert.equal((await get()).theme,'steel');assert.equal((await get()).play,after.play);
