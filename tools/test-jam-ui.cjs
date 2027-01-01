@@ -106,6 +106,16 @@ assert.deepEqual(await p.evaluate(()=>{
 await p.evaluate(()=>{
   window.actions=[];
   Object.assign(LibertyJam,{
+    discover(){
+      actions.push('scan');
+      ymJamEvent('found','BT-A1B2-130 Bluetooth-A1B2 Джем A1B2');
+      ymJamEvent('found','YM1-'+'a'.repeat(27)+' 192.168.1.5 Phone #A1B2');
+    },
+    start(code){
+      actions.push(code);
+      if(!code){ymJamEvent('host','Phone');ymJamEvent('btHost','Bluetooth · Джем A1B2');}
+      else ymJamEvent('error','guest');
+    },
     radio(code){
       actions.push(code);
       if(code==='scan')ymJamEvent('found','BT-A1B2-130 Bluetooth-A1B2 Джем A1B2');
@@ -117,7 +127,7 @@ await p.evaluate(()=>{
   state.queueIndex=0;
 
 });
-await p.click('#jam-bt');
+await p.click('#jam-refresh');
 assert.equal(await p.locator('#jam-rooms button').count(),1);
 await p.click('#jam-create');
 await p.evaluate(()=>ymJamEvent('request','BT1 Guest Phone'));
@@ -135,7 +145,25 @@ await p.click('#jam-rooms button');
 assert.deepEqual(await p.evaluate(()=>[actions.at(-1),playerA.muted,playerB.muted,streams]),['BT-A1B2-130',true,true,0]);
 await p.evaluate(()=>ymJamEvent('btError','guest'));
 assert.equal(await p.evaluate(()=>playerA.muted||playerB.muted),false);
-await p.evaluate(()=>{carJam('jam:bt');carJam('jam:yes:BT2');carJam('jam:end')});
+await p.evaluate(()=>{carJam('jam:start');carJam('jam:yes:BT2');carJam('jam:end')});
 assert.deepEqual(await p.evaluate(()=>actions.slice(-3)),['',['BT2',true],'scan']);
+assert.deepEqual(await p.evaluate(()=>actions.slice(5,8)),['YM1-'+'a'.repeat(27),'scan','BT-A1B2-130']);
+await p.evaluate(()=>{
+  LibertyJam.start=()=>ymJamEvent('error','removed');
+  LibertyJam.discover();
+});
+await p.click('#jam-rooms button');
+assert.match(await p.innerText('#jam-status'),/отключил/);
+await p.evaluate(()=>{
+  LibertyJam.start=()=>{ymJamEvent('error','wifi');ymJamEvent('btHost','Bluetooth · Джем A1B2')};
+  carJam('jam:start');
+});
+assert.match(await p.innerText('#jam-status'),/Bluetooth/);
+await p.evaluate(()=>carJam('jam:end'));
+await p.evaluate(()=>{
+  LibertyJam.start=()=>{ymJamEvent('btError','off');ymJamEvent('host','Phone')};
+  carJam('jam:start');
+});
+assert.equal(await p.locator('#jam-live').isVisible(),true);
 assert.deepEqual(errors,[]);console.log('Jam UI tests passed')
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

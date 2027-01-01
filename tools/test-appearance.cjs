@@ -58,6 +58,40 @@ const root='android_app/assets/www/';
   }
   await page.locator('#theme-reset').click();
   assert.equal((await get()).theme,'graphite');
+  async function loadSpectrum(){
+    await page.evaluate(()=>{
+      const full=document.querySelector('#full-player');
+      full.style.display='flex';full.classList.remove('translateY-100');
+      const ac=new AudioContext(),node=ac.createGain();
+      const p=new EventTarget();
+      Object.assign(window,{playerA:p,playerB:new EventTarget(),activePlayer:p,eqAudioCtx:ac,eqFilters:[node],
+        initEqualizerAudioNode(){},ensureAudioContextResumed(){ac.resume()}});
+      p.paused=true;
+      window.noise=()=>{
+        const signal=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);
+        const samples=signal.getChannelData(0);
+        for(let i=0;i<samples.length;i++)samples[i]=Math.random()-.5;
+        const src=ac.createBufferSource();src.buffer=signal;src.loop=true;src.connect(node);src.start();
+        const silent=ac.createGain();silent.gain.value=0;node.connect(silent);silent.connect(ac.destination);
+        p.paused=false;p.dispatchEvent(new Event('play'));
+      };
+    });
+    await page.addScriptTag({content:fs.readFileSync(root+'visualizer.js','utf8')});
+  }
+  await loadSpectrum();
+  const spectrum=page.locator('#track-spectrum');
+  await page.evaluate(()=>window.noise());
+  await page.waitForFunction(()=>!document.querySelector('#track-spectrum').hidden,{},{timeout:5000});
+  assert.ok(await spectrum.evaluate(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v>0)));
+  await page.evaluate(()=>document.querySelector('#full-player').classList.add('lyrics-mode'));
+  assert.ok(await spectrum.evaluate(c=>c.hidden));
+  await page.evaluate(()=>document.querySelector('#full-player').classList.remove('lyrics-mode'));
+  await page.waitForFunction(()=>!document.querySelector('#track-spectrum').hidden,{},{timeout:5000});
+  await page.evaluate(()=>{playerA.paused=true;playerA.dispatchEvent(new Event('pause'))});
+  assert.ok(await spectrum.evaluate(c=>c.hidden));
+  await page.evaluate(()=>document.querySelector('#toggle-visualizer').click());
+  await page.reload();await loadSpectrum();
+  assert.equal(await page.locator('#toggle-visualizer').isChecked(),false);
   assert.deepEqual(errors,[]);
   console.log('12 themes and 12 accents checked, with persistence and layout tests');
  }finally{await browser.close();}

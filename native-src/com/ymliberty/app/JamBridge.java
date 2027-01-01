@@ -24,6 +24,19 @@ public final class JamBridge {
     private static final int REQUEST=7182;
     private int waiting=-1;
     private String pendingInvite;
+    private String roomLabel="", wifiGuests="", btGuests="";
+    private boolean asked;
+    private void channel(int id,boolean ble,String type,String value){
+        main.post(()->{
+            if(id!=generation || current!=this)return;
+            if(type.equals("count")){
+                if(ble)btGuests=value;else wifiGuests=value;
+                emit(id,"count",wifiGuests+(wifiGuests.isEmpty()||btGuests.isEmpty()?"":", ")+btGuests);
+            }else if(type.equals("host")){
+                emit(id,ble?"btHost":"host",value);
+            }else emit(id,type,value);
+        });
+    }
     private String role="", roster="";
     private final Map<String,String> requests=new LinkedHashMap<>();
     public static void attach(android.app.Activity a){activity=new java.lang.ref.WeakReference<>(a);}
@@ -36,10 +49,11 @@ public final class JamBridge {
         waiting=-1;
         startRadio(generation,pendingInvite,false);
     }
+    @JavascriptInterface public synchronized void retryPermission(){asked=false;}
     @JavascriptInterface public synchronized void radio(String invite){
         leave();
         int id=generation;
-        main.post(()->startRadio(id,invite,true));
+        if("scan".equals(invite) || (invite!=null && invite.startsWith("BT-")))main.post(()->startRadio(id,invite,true));
     }
     private synchronized void startRadio(int id,String invite,boolean ask){
         if(id!=generation)return;
@@ -52,17 +66,17 @@ public final class JamBridge {
         try{
             for(String p:permissions)if(context.checkSelfPermission(p)!=0){
                 android.app.Activity a=activity.get();
-                if(!ask || a==null || a.isFinishing()){emit(id,"btError","permission");return;}
-                waiting=id;pendingInvite=invite;
+                if(!ask || asked || a==null || a.isFinishing()){emit(id,"btError","permission");return;}
+                asked=true;waiting=id;pendingInvite=invite;
                 a.requestPermissions(permissions,REQUEST);
                 return;
             }
             if(scan && Build.VERSION.SDK_INT<31 && !context.getSystemService(android.location.LocationManager.class).isLocationEnabled()){
                 emit(id,"btError","location");return;
             }
-            bluetooth=new BleJam(context,(type,value)->emit(id,type,value),peers);
+            bluetooth=new BleJam(context,(type,value)->channel(id,true,type,value),peers);
             if(scan)bluetooth.scan();
-            else if("".equals(invite))bluetooth.host();
+            else if("".equals(invite))bluetooth.host(roomLabel);
             else bluetooth.join(peers.get(invite));
         }catch(Exception e){emit(id,"btError","unavailable");}
     }
@@ -77,8 +91,7 @@ public final class JamBridge {
     synchronized Map<String,String> carItems(){
         Map<String,String> items=new LinkedHashMap<>();
         if(role.isEmpty()){
-            items.put("jam:wifi","Начать джем по Wi-Fi");
-            if(Build.VERSION.SDK_INT>=29)items.put("jam:bt","Начать джем по Bluetooth");
+            items.put("jam:start","Начать джем");
         }else{
             for(Map.Entry<String,String> e:requests.entrySet()){
                 items.put("jam:yes:"+e.getKey(),"Принять · "+e.getValue());
@@ -93,6 +106,7 @@ public final class JamBridge {
         if(type.equals("request"))requests.put(value.split(" ",2)[0],value);
         else if(type.equals("resolved"))requests.remove(value);
         else if(type.equals("count")){if(roster.equals(value))return;roster=value;}
+        else if(type.equals("btHost")){if(role.equals("host"))return;role="host";}
         else if(type.equals("host")||type.equals("guest")){if(role.equals(type))return;role=type;}
         else return;
         AutoSession.refreshJam();
@@ -152,6 +166,7 @@ public final class JamBridge {
         if (room!=null) return;
         leave();
         final int id=generation;
+        main.post(()->startRadio(id,"scan",true));
         try {
             InterfaceAddress link=lan();
             if (link==null || link.getBroadcast()==null) { emit(id,"scanError","wifi");return; }
@@ -172,7 +187,7 @@ public final class JamBridge {
             }
         } catch (RuntimeException unavailable) { lock=null; }
         discovery=new JamRoom.Discovery(link.getAddress(),link.getNetworkPrefixLength(),
-            null,invite+" "+Build.MODEL,(type,data)->emit(id,type,data));
+            null,invite+" "+Build.MODEL+" #"+roomLabel,(type,data)->emit(id,type,data));
         emit(id,"host",Build.MODEL+" · "+link.getAddress().getHostAddress());
         discovery.start();
     }
@@ -180,14 +195,19 @@ public final class JamBridge {
     @JavascriptInterface public synchronized void start(String invite) {
         leave();
         final int id=generation;
+        boolean host=invite==null || invite.isEmpty();
+        if(host){
+            roomLabel=String.format(Locale.ROOT,"%04X",new java.security.SecureRandom().nextInt(65536));
+            main.post(()->startRadio(id,"",true));
+        }
         try {
             InterfaceAddress link=lan();
             if (link==null) { emit(id,"error","wifi");return; }
-            boolean host=invite==null || invite.isEmpty();
+
             room=new JamRoom(link.getAddress(),link.getNetworkPrefixLength(),
                 host?null:invite,(type,data)->{
                     if ("host".equals(type)) advertise(id,link,data);
-                    else emit(id,type,data);
+                    else channel(id,false,type,data);
                 });
             if (host) room.startHost(); else room.startGuest();
         } catch (Exception failure) { emit(id,"error","network"); }
@@ -195,6 +215,7 @@ public final class JamBridge {
 
     @JavascriptInterface public synchronized void leave() {
         generation++;
+        wifiGuests=btGuests="";
         waiting=-1;
         BleJam b=bluetooth;bluetooth=null;
         if(b!=null)b.close();

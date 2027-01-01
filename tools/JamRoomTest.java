@@ -53,8 +53,7 @@ public final class JamRoomTest {
             host.removeGuest("127.0.0.1");
             Thread.sleep(250);
             try(JamRoom removed=new JamRoom(local,8,code,(kind,data)->{})){
-                try{removed.exchange("play");throw new AssertionError("removed guest admitted");}
-                catch(java.io.IOException expected){}
+                if(!"REMOVED".equals(removed.exchange("play")) || !received.isEmpty())throw new AssertionError("removed guest admitted");
             }
         }
         System.out.println("Jam transport tests passed");

@@ -198,6 +198,13 @@
               <span class="slider round"></span>
             </label>
           </div>
+          <div class="setting-item">
+            <span>Визуализатор на обложке</span>
+            <label class="switch">
+              <input type="checkbox" id="toggle-visualizer" aria-label="Визуализатор на обложке" checked>
+              <span class="slider round"></span>
+            </label>
+          </div>
           <div class="appearance-editor">
             <div class="palette-label">Тема приложения <button id="theme-reset" type="button">Сбросить</button></div>
             <div id="theme-choices" role="group" aria-label="Тема приложения"></div>
@@ -513,6 +520,7 @@
 
     <div class="full-cover-container player-art-frame">
       <img id="full-cover" src="cover-placeholder.svg" alt="Cover" class="full-cover player-art">
+      <canvas id="track-spectrum" hidden aria-hidden="true"></canvas>
       <div id="full-lyrics" class="full-lyrics hidden">
         <div id="full-lyrics-lines" class="full-lyrics-lines"></div>
       </div>
@@ -690,11 +698,10 @@
 
     <dialog id="jam" aria-labelledby="jam-title">
       <header><h2 id="jam-title"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.3"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6"/></svg> Джем</h2><button id="jam-hide" aria-label="Свернуть"><svg aria-hidden="true" width="30" height="30"><use href="player-icons.svg#down"></use></svg></button></header>
-      <p id="jam-status" role="status">Звук только у ведущего. Выберите способ связи.</p>
+      <p id="jam-status" role="status">Wi-Fi и Bluetooth · Звук только у ведущего.</p>
       <div id="jam-start">
-        <div id="jam-radios"><button id="jam-wifi" aria-pressed="true">Wi-Fi</button><button id="jam-bt" aria-pressed="false">Bluetooth</button></div>
         <h3>Слушайте вместе</h3><button class="accent" id="jam-create">Начать джем</button>
-        <small id="jam-hint">Любой в этой сети сможет войти и управлять музыкой. Запускайте джем только в доверенной сети.</small>
+        <small id="jam-hint">Связь выбирается автоматически. Вход по Bluetooth подтверждает ведущий. В общей сети Wi-Fi войти может любой её участник.</small>
         <div class="jam-row"><span id="jam-searching" role="status"></span><button id="jam-refresh">Обновить</button></div>
         <div id="jam-rooms"></div>
       </div>
@@ -728,6 +735,7 @@
     <script src="playlist-state.js"></script>
     <script src="app.js"></script>
     <script src="jam.js"></script>
+    <script src="visualizer.js"></script>
     <script src="fck-ui.js"></script>
     <script src="fck-lyrics.js"></script>
 </body>

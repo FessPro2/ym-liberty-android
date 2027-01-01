@@ -140,19 +140,9 @@
   }
   window.publishLibertyJam=publish;
 
-  let bt=false;
   const nearby=new Map();
-  const wifiHint=$('hint').textContent;
-  function transport(useBt) {
-    if(mode)return;
-    bt=useBt;
-    $('wifi').setAttribute('aria-pressed',String(!bt));
-    $('bt').setAttribute('aria-pressed',String(bt));
-    $('hint').textContent=bt?'Включите Bluetooth на обоих телефонах. Ведущий подтверждает каждый вход. Нужен Android 10 или новее.':wifiHint;
-    $('status').textContent='Звук только у ведущего. Выберите способ связи.';
-  }
-  $('wifi').onclick=()=>{transport(false);scan();};
-  $('bt').onclick=()=>{transport(true);scan();};
+  let bt=false, selected='', retryTimer, recovering=false, wifiHost='', btHost='', wifiDown=false, btDown=false;
+  const hostTitle=()=>wifiHost && btHost?'Wi-Fi + '+btHost:btHost||wifiHost;
   window.carJam=action=>{
     const [,op,id]=action.split(':');
     if(op==='end'){leave();return;}
@@ -160,7 +150,7 @@
       if(op==='remove' && guests.includes(id))bridge.removeGuest(id);
       if(op==='yes'||op==='no')bridge.answer(id,op==='yes');
     }
-    if(!mode && (op==='wifi'||op==='bt')){transport(op==='bt');begin('');}
+    if(!mode && op==='start')begin('');
   };
   let cleanup;
   function stopScan() {
@@ -172,46 +162,59 @@
   function scan() {
     if (mode || !panel.open) return;
     stopScan();
-    $('searching').textContent=bt?'Ищем джемы по Bluetooth…':'Ищем джемы в вашей сети…';
+    $('searching').textContent='Ищем джемы по Wi-Fi и Bluetooth…';
     if (!bridge?.discover) {
       $('searching').textContent='Обновите приложение на обоих устройствах';
       return;
     }
-    if(bt)bridge.radio('scan');else bridge.discover();
+    bridge.discover();
     cleanup=setInterval(()=>{
-      for (const [ip,item] of nearby) {
-        if (Date.now()-item.seen>6500) {
-          item.row.remove();
-          nearby.delete(ip);
-        }
+      for(const [key,item] of nearby){
+        if(!refreshRoom(item)){item.row.remove();nearby.delete(key);}
       }
-      if (!nearby.size) $('searching').textContent=bt?'Нет джемов рядом. Выберите Bluetooth и запустите джем у ведущего.':'Пока нет джемов. Проверьте общую сеть Wi-Fi и запустите джем у ведущего.';
-    },4000);
+      if (!nearby.size && !btDown) $('searching').textContent='Пока нет джемов рядом. Запустите джем у ведущего.';
+    },2500);
   }
-  function found(value) {
+  function refreshRoom(item){
+    for(const k of ['wifi','ble'])if(item[k] && Date.now()-item[k].seen>7000)item[k]=null;
+    const best=item.wifi||item.ble;
+    if(!best)return null;
+    const suffix=item.wifi && item.ble?'Wi-Fi + Bluetooth':item.wifi?item.wifi.ip:'Bluetooth';
+    item.label.textContent=best.title+' · '+suffix;
+    return best;
+  }
+  function found(value){
     const [invite,ip,...model]=value.split(' ');
-    if (!ip || !(bt?/^BT-[A-F0-9]{4}-[0-9]{3}$/:/^YM1-[\w-]{27}$/).test(invite)) return;
-    let item=nearby.get(ip);
-    if (!item) {
-      if (nearby.size>=32) return;
-      const row=document.createElement('div'), label=document.createElement('span');
-      const button=document.createElement('button');
-      row.className='jam-row';
-      label.style.overflowWrap='anywhere';
-      button.textContent='Войти';
-      button.onclick=()=>begin(item.invite);
-      row.append(label,button);
-      $('rooms').appendChild(row);
-      item={row,label};
-      nearby.set(ip,item);
+    const ble=/^BT-([A-F0-9]{4})-[0-9]{3}$/.exec(invite);
+    if(!ip || (!ble && !/^YM1-[\w-]{27}$/.test(invite)))return;
+    const tag=ble?ble[1]:/^#([A-F0-9]{4})$/.exec(model[model.length-1])?.[1];
+    if(!ble && tag)model.pop();
+    const key=tag||ip;
+    if(recovering){
+      if(ble && key===selected){
+        recovering=false;clearTimeout(retryTimer);bt=true;
+        bridge.radio(invite);
+      }
+      return;
     }
-    item.seen=Date.now();
-    item.invite=invite;
-    item.label.textContent=clean(model.join(' '))+' · '+(bt?'Bluetooth':ip);
+    let item=nearby.get(key);
+    if(!item){
+      if(nearby.size>=32)return;
+      const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');
+      row.className='jam-row';button.textContent='Войти';
+      item={row,label};
+      button.onclick=()=>{
+        const route=refreshRoom(item);
+        if(route)begin(route.invite,key);
+      };
+      row.append(label,button);$('rooms').append(row);nearby.set(key,item);
+    }
+    item[ble?'ble':'wifi']={invite,ip,title:clean(model.join(' ')),seen:Date.now()};
+    refreshRoom(item);
     $('searching').textContent='Доступные джемы';
   }
   panel.addEventListener('close',()=>{if (!mode && !panel.open) stopScan();});
-  $('refresh').onclick=scan;
+  $('refresh').onclick=()=>{bridge?.retryPermission?.();btDown=wifiDown=false;scan();};
 
   function layout() {
     const live=mode==='host'||mode==='guest';
@@ -225,6 +228,7 @@
 
   function leave(msg, restart=true) {
     stopScan();
+    clearTimeout(retryTimer);recovering=false;bt=false;selected=wifiHost=btHost='';wifiDown=btDown=false;
     ++epoch; ++searchId;
     if (mode==='guest') {
       mode='';
@@ -233,22 +237,23 @@
       [playerA.muted,playerB.muted]=priorMute;
     }
     dragging=false;
-    mode=''; request=''; receipts=[]; lastQueue='';
+    guests=[];mode=''; request=''; receipts=[]; lastQueue='';
     clearInterval(ticker);
     bridge?.leave();
     $('requests').replaceChildren();
     $('invite').open=false; artwork('');
     $('find').reset();
     $('results').textContent=''; $('list').textContent='';
-    $('status').textContent=msg || 'Звук только у ведущего. Выберите способ связи.';
+    $('status').textContent=msg || 'Wi-Fi и Bluetooth · Звук только у ведущего.';
     say('');layout();
     if (restart) scan();
   }
 
-  function begin(code) {
+  function begin(code,key='') {
     if (!bridge) { $('status').textContent='Обновите приложение на обоих устройствах';return; }
     if (!state.token) { $('status').textContent='Сначала войдите в Яндекс Музыку';return; }
     leave('',false);
+    selected=key;bt=code.startsWith('BT-');
     mode=code?'joining':'creating';
     $('status').textContent=code?'Подключение к ведущему…':'Создание джема…';
     layout();
@@ -391,19 +396,25 @@
 
   function send(command, localTrack) {
     if (mode==='host') {apply(command,localTrack);return true;}
-    if (mode==='guest' && bridge.send(command)) return true;
+    if (mode==='guest' && !recovering && bridge.send(command)) return true;
     say('Не удалось отправить команду');
     return false;
   }
 
   window.ymJamEvent=(type,value)=>{
+    if(recovering && type==='found'){found(value);return;}
     if(type==='btError'){
-      const message=({off:'Включите Bluetooth и нажмите «Обновить».',version:'Bluetooth доступен с Android 10. Выберите Wi-Fi.',
+      const message=({off:'Включите Bluetooth и нажмите «Обновить».',version:'Bluetooth доступен с Android 10. Поиск по Wi-Fi продолжится.',
         permission:'Разрешите доступ к устройствам поблизости на телефоне и нажмите «Обновить».',
         location:'Для поиска на Android 10–11 включите геолокацию.',
         scan:'Поиск Bluetooth недоступен. Повторите через 30 секунд.',
         advertise:'Не удалось запустить Bluetooth LE. Попробуйте Wi-Fi или поменяйте ведущего.',
         denied:'Ведущий не подтвердил подключение.',guest:'Соединение Bluetooth закрыто. Нажмите «Обновить».'})[value]||'Bluetooth недоступен. Выберите Wi-Fi.';
+      btDown=true;btHost='';
+      if(!mode){if(!nearby.size)$('searching').textContent=message;return;}
+      if(mode==='host' || mode==='creating'){
+        if(!wifiDown){if(wifiHost)$('status').textContent=wifiHost+' · Wi-Fi';return;}
+      }
       leave(message,false);$('searching').textContent='';return;
     }
     if(type==='waiting'){$('status').textContent='Ждём подтверждения ведущего…';return;}
@@ -427,27 +438,38 @@
       if (!panel.open) return;
       if (type==='found') found(value);
       if (type==='scanError') {
-        stopScan();
-        $('searching').textContent='Проверьте подключение к Wi-Fi и нажмите «Обновить».';
+        wifiDown=true;
+        if(!btDown && !nearby.size)$('searching').textContent='Ищем джемы по Bluetooth…';
       }
       return;
     }
-    if (type==='error') {
-      leave(({wifi:'Подключитесь к Wi-Fi или включите точку доступа.',
-        network:'Проверьте подключение к общей сети Wi-Fi.',
-        host:'Не удалось запустить джем. Проверьте сеть.',
-        guest:'Ведущий недоступен. Проверьте Wi-Fi. Возможно, джем завершён.'})[value]);
-      return;
+    if(type==='error'){
+      if(value==='removed'){leave('Ведущий отключил вас от джема.',false);return;}
+      if(mode==='creating'||mode==='host'){
+        wifiDown=true;wifiHost='';
+        if(!btDown){if(btHost)$('status').textContent=btHost;return;}
+        leave('Нет доступной связи. Проверьте Wi-Fi, Bluetooth и разрешения.',false);return;
+      }
+      if(!bt && !recovering && /^[A-F0-9]{4}$/.test(selected)){
+        recovering=true;
+        $('status').textContent='Wi-Fi недоступен. Ищем тот же джем по Bluetooth…';
+        retryTimer=setTimeout(()=>leave('Не удалось восстановить связь с ведущим.'),9000);
+        bridge.radio('scan');return;
+      }
+      leave('Ведущий недоступен. Проверьте соединение.');return;
     }
-    if (type==='host' && mode==='creating') {
+    if ((type==='host'||type==='btHost') && (mode==='creating'||mode==='host')) {
+      if(type==='btHost')btHost=value;else wifiHost=value;
+      $('status').textContent=hostTitle()+' · '+(guests.length?'звук у вас':'ждём гостей');
+      $('invite').dataset.host=hostTitle();
+      if(mode==='host'){members(guests.join(', '));return;}
       mode='host';
-      $('status').textContent=bt?value+' · ждём гостей':'Вы ведущий · ждём гостей';
-      $('invite').dataset.host=value;members('');
+      members('');
       layout();publish();
       ticker=setInterval(publish,250);
     } else if (type==='count' && mode==='host') {
       if (guests.join(', ')!==value) members(value);
-      $('status').textContent=(bt?$('invite').dataset.host:'Вы ведущий')+(value?' · звук на этом устройстве':' · ждём гостей');
+      $('status').textContent=hostTitle()+(value?' · звук на этом устройстве':' · ждём гостей');
     } else if (type==='guest' && (mode==='joining'||mode==='guest')) {
       if (mode==='joining') {
         window.handleMediaAction('pause');
@@ -459,9 +481,10 @@
           player.removeAttribute('src');
           player.load();
         }
-        $('status').textContent='Вы гость · звук только у ведущего';
+
         layout();
       }
+      $('status').textContent=(bt?'Bluetooth':'Wi-Fi')+' · звук только у ведущего';
       try {const data=JSON.parse(value);display(data);follow(data);} catch (_) {say('Не удалось прочитать очередь');}
     } else if (type==='command') apply(value);
     else if (type==='uncertain') say('Проверьте очередь. Ответ ведущего не получен.');

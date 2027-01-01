@@ -200,6 +200,10 @@ public final class JamRoom implements Closeable {
         return new String(bytes,StandardCharsets.UTF_8);
     }
 
+    private synchronized boolean isBlocked(Socket socket){
+        return blocked.contains(socket.getInetAddress().getHostAddress());
+    }
+
     private synchronized boolean admit(Socket socket, String command) {
         if (closed) return false;
         String address=socket.getInetAddress().getHostAddress();
@@ -225,6 +229,7 @@ public final class JamRoom implements Closeable {
             out.flush();
             String cmd=read(in,challenge,0,180);
             if (admit(socket,cmd)) write(out,challenge,1,snapshot);
+            else if (isBlocked(socket)) write(out,challenge,1,"REMOVED");
         } catch (Exception ignored) { /* Drop unauthenticated or disconnected peers. */ }
     }
 
@@ -278,6 +283,7 @@ public final class JamRoom implements Closeable {
                 try {
                     String result=exchange(cmd);
                     if (closed) return;
+                    if ("REMOVED".equals(result)){listener.event("error","removed");return;}
                     listener.event("guest",result);
                     failures=0;
                     Thread.sleep(210);

@@ -116,11 +116,11 @@ button.jam-open.live::before { content:"● "; color:#166b43; }
 #full-lyrics button.lyric-line:active,#full-lyrics button.lyric-line:focus-visible {color:var(--accent-text,#4fe287);opacity:1}
 @media(max-height:460px){#jam{max-height:100vh}#jam header{position:relative}#jam .jam-now{grid-template-columns:52px minmax(0,1fr)}}
 
-#jam-radios {display:flex;gap:8px;margin:12px 0}
-#jam-radios button {flex:1}
-#jam #jam-radios button[aria-pressed=true] {background:var(--accent-color,#1db954)!important;color:#111}
 #jam-requests>div {padding:12px;background:#ffffff0d;border-radius:12px;margin:8px 0;overflow-wrap:anywhere}
 #jam-requests button,#jam-devices button {padding:8px 12px;font-size:13px;margin:4px}
 #jam-devices div {display:flex;align-items:center;justify-content:space-between}
 #jam .song .jam-up {padding:5px;width:40px;font-size:21px}
 #jam-status {overflow-wrap:anywhere}
+
+#track-spectrum {position:absolute;pointer-events:none;z-index:2;border-radius:0 0 8px 8px;transition:opacity .2s}
+#track-spectrum[hidden],.lyrics-mode #track-spectrum {display:none!important}

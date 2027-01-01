@@ -82,7 +82,7 @@ final class BleJam implements Closeable {
         scanner.startScan(Collections.singletonList(filter),
             new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),scanCallback);
     }
-    void host(){
+    void host(String room){
         pool.execute(()->{
             try{
                 if(adapter==null || !adapter.isEnabled()){emit("btError","off");return;}
@@ -92,8 +92,7 @@ final class BleJam implements Closeable {
                 if(closed){shut(server);return;}
                 int port=server.getPsm();
                 if(port<128 || port>255)throw new IOException();
-                int number=new java.security.SecureRandom().nextInt(65536);
-                String room=String.format(Locale.ROOT,"%04X",number);
+                int number=Integer.parseInt(room,16);
                 label="Bluetooth · Джем "+room;
                 ParcelUuid service=new ParcelUuid(new UUID(HI,LO|((long)number<<8)|port));
                 advertiser.startAdvertising(new AdvertiseSettings.Builder().setConnectable(true)
