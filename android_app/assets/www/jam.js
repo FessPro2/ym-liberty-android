@@ -21,9 +21,15 @@
       label.appendChild(field);
     }
     if (!add) {
-      const index=document.createElement('small');
-      index.textContent=String(parent.children.length+1);
-      song.append(index);
+      const art=document.createElement('img');
+      art.alt='';
+      art.className='jam-thumb';
+      const track=mode==='host'?state.queue[Math.max(0,state.queueIndex+1)+parent.children.length]:{id};
+      const cover=queueCover(track);
+      if (cover===PLACEHOLDER_COVER && valid(id)) art.dataset.artId=id;
+      art.onerror=()=>{art.onerror=null;art.src=PLACEHOLDER_COVER;};
+      art.src=cover;
+      song.append(art);
       if (valid(id)) {
         const jump=document.createElement('button');
         jump.className='jam-jump';
@@ -99,6 +105,7 @@
       $('list').textContent=queue.length?'':'Очередь пуста';
       $('count').textContent=queue.length||'';
       for (const item of queue) row($('list'),item?.[0],item?.[1],null,String(item?.[2]||''));
+      if (panel.open) fillQueueArt($('list'));
     }
     if (request && Array.isArray(data.receipts)) {
       const result=data.receipts.find(r=>r[0]===request);
@@ -391,6 +398,7 @@
     e.stopPropagation();
     if (!panel.open) panel.showModal();
     scan();
+    if (mode==='guest') fillQueueArt($('list'));
     if (mode==='host') publish();
   });
   $('hide').onclick=()=>panel.close();

@@ -100,7 +100,7 @@ button.jam-open.live::before { content:"● "; color:#166b43; }
 #jam #jam-note:empty {display:none}
 #jam #jam-find input {border:none;border-radius:8px}
 #jam #jam-list .song {border:none;margin:0;padding:0;gap:10px}
-#jam-list .song>small {width:22px;text-align:center;font-variant-numeric:tabular-nums}
+#jam-list .jam-thumb {width:46px;height:46px;flex:0 0 46px;object-fit:cover;border-radius:5px;background:#ffffff12;margin:5px 0}
 #jam #jam-list button.jam-jump {flex:1;min-width:0;border-radius:6px;padding:8px 0;font-size:15px}
 #jam .song span {font-weight:400;font-size:13px;margin-top:3px}
 #jam-list {color:#bcbcbc}

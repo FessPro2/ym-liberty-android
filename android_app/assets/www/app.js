@@ -1506,6 +1506,56 @@ function playQueueTrack(track) {
   playTrack(track.id, track.title, artist, coverUrl, explicit, track.isLiberty, artistId, track);
 }
 
+const queueArtCache = new Map();
+const queueArtPending = new Set();
+function queueCover(track) {
+  const id = String(track?.id || '');
+  const raw = track?.track;
+  for (const candidate of [track?.coverUri,track?.cover,track,track?.albums?.[0],
+       raw,raw?.cover,raw?.albums?.[0],track?.originalTrack,track?.originalTrack?.albums?.[0],
+       id===String(state.currentTrack?.id)?state.currentTrack.cover:null]) {
+    const url = FckCatalog.image(candidate);
+    if (url) return url;
+  }
+  return queueArtCache.get(id)?.url || PLACEHOLDER_COVER;
+}
+
+// Fetch missing artwork once per batch, using the local account.
+async function fillQueueArt(root) {
+  if (!state.token || !root) return;
+  const ids = [...new Set([...root.querySelectorAll('img[data-art-id]')].map(img=>img.dataset.artId))]
+    .filter(id=>/^[1-9][0-9]{0,15}$/.test(id) && !queueArtPending.has(id)
+      && !(queueArtCache.get(id)?.until>Date.now())).slice(0,65);
+  if (!ids.length) return;
+  ids.forEach(id=>queueArtPending.add(id));
+  try {
+    const response=await yandexFetch('https://api.music.yandex.net/tracks',{
+      method:'POST',headers:{...YandexClient.getHeaders(state.token),'Content-Type':'application/x-www-form-urlencoded'},
+      body:'track-ids='+ids.join(',')
+    });
+    if (!response.ok) return;
+    const records=(await response.json()).result;
+    if (!Array.isArray(records)) return;
+    for (const t of records) {
+      const id=String(t?.id);
+      if (!ids.includes(id)) continue;
+      const url=FckCatalog.image(t)||FckCatalog.image(t?.albums?.[0]);
+      if (url) queueArtCache.set(id,{url,until:Infinity});
+    }
+    for (const img of document.querySelectorAll('img[data-art-id]')) {
+      const url=queueArtCache.get(img.dataset.artId)?.url;
+      if (url) {delete img.dataset.artId;img.src=url;}
+    }
+  } catch (_) { /* Keep placeholders when offline. */ }
+  finally {
+    for (const id of ids) {
+      queueArtPending.delete(id);
+      if (!queueArtCache.get(id)?.url) queueArtCache.set(id,{until:Date.now()+30000});
+    }
+    while (queueArtCache.size>400) queueArtCache.delete(queueArtCache.keys().next().value);
+  }
+}
+
 function renderQueuePanel() {
   const panel = document.getElementById('queue-panel');
   const nowPlaying = document.getElementById('queue-now-playing');
@@ -1525,12 +1575,8 @@ function renderQueuePanel() {
     if (Array.isArray(value)) return value.map(a => a?.name || a).filter(Boolean).join(', ');
     return 'Неизвестный исполнитель';
   };
-  const coverOf = track => {
-    let cover = track?.coverUri || track?.cover || track?.track?.coverUri || PLACEHOLDER_COVER;
-    cover = FckCatalog.image(cover) || PLACEHOLDER_COVER;
-    return cover;
-  };
-  const row = (track, rowIndex, active = false) => `<button type="button" class="queue-track-row${active ? ' is-current' : ''}" data-queue-index="${rowIndex}">${active ? '<span class="queue-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : `<span class="queue-order">${Math.max(1, rowIndex - index)}</span>`}<img src="${escapeHtml(coverOf(track))}" alt="" onerror="this.onerror=null;this.src='cover-placeholder.svg'"><span class="queue-track-meta"><strong><span class="track-title-text">${escapeHtml(titleOf(track))}</span>${renderTrackBadges(track)}</strong><small>${escapeHtml(artistOf(track))}</small></span>${active ? `<span class="queue-current-mark">${playerIconSvg(state.isPlaying ? 'pause' : 'play')}</span>` : '<svg class="queue-handle" aria-hidden="true"><use href="player-icons.svg#grip"></use></svg>'}</button>`;
+  const coverOf = queueCover;
+  const row = (track, rowIndex, active = false) => `<button type="button" class="queue-track-row${active ? ' is-current' : ''}" data-queue-index="${rowIndex}">${active ? '<span class="queue-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : `<span class="queue-order">${Math.max(1, rowIndex - index)}</span>`}<img data-art-id="${coverOf(track)===PLACEHOLDER_COVER ? escapeHtml(String(track.id || '')) : ''}" src="${escapeHtml(coverOf(track))}" alt="" onerror="this.onerror=null;this.src='cover-placeholder.svg'"><span class="queue-track-meta"><strong><span class="track-title-text">${escapeHtml(titleOf(track))}</span>${renderTrackBadges(track)}</strong><small>${escapeHtml(artistOf(track))}</small></span>${active ? `<span class="queue-current-mark">${playerIconSvg(state.isPlaying ? 'pause' : 'play')}</span>` : '<svg class="queue-handle" aria-hidden="true"><use href="player-icons.svg#grip"></use></svg>'}</button>`;
 
   if (current && contextCover) contextCover.src = coverOf(current);
   if (current) {
@@ -1546,6 +1592,7 @@ function renderQueuePanel() {
     count.textContent = remaining ? `${remaining} ${remaining === 1 ? 'трек' : remaining < 5 ? 'трека' : 'треков'}` : '';
   }
   if (label) label.textContent = state.queueMode === 'vibe' ? 'Моя Волна' : state.playbackContext?.title || 'Следующее воспроизведение';
+  if (!panel.classList.contains('hidden')) fillQueueArt(panel);
   items.querySelectorAll('[data-queue-index]').forEach(button => button.addEventListener('click', () => {
     const selectedIndex = Number(button.dataset.queueIndex);
     const selected = state.queue[selectedIndex];
@@ -1571,8 +1618,8 @@ document.getElementById('btn-queue')?.addEventListener('click', () => {
   if (state.lyricsOpen) toggleLyrics(false);
   clearTimeout(queueCloseTimer);
   queuePanel?.classList.remove('is-closing');
-  renderQueuePanel();
   queuePanel?.classList.remove('hidden');
+  renderQueuePanel();
 });
 document.getElementById('btn-close-queue')?.addEventListener('click', closeQueuePanel);
 if (queuePanel) {

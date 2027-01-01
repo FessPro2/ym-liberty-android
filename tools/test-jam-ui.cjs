@@ -13,7 +13,7 @@ await p.evaluate(()=>{
 Object.assign(window,{sent:[],streams:0,updatePlayButtons(){},updateProgress(){},activePlayer:{paused:true,currentTime:0,duration:200,readyState:1,pause(){this.paused=true},play(){this.paused=false;return Promise.resolve()},load(){},addEventListener(){}},
 lastAudioSampleTime:0,fetchTrackStream:async id=>{streams++;return {streamUrl:'local:'+id}},getTrackArtistId(){},PLACEHOLDER_COVER:'placeholder',
 updateTrackUI(t){state.currentTrack=t},applyResolvedAudioSource(){},playerA:{muted:false,pause(){this.paused=true},removeAttribute(){},load(){}},playerB:{muted:false,pause(){this.paused=true},removeAttribute(){},load(){}},state:{token:'fake',queue:[],queueIndex:0,currentTrack:{title:'Тест',artists:'Автор'}},formatArtistName:v=>v,clearNoisyAutoResume(){},playPrev(){sent.push('prev')},handleMediaAction(cmd){sent.push(cmd)},YandexClient:{getHeaders:()=>({}),search:async()=>({tracks:[{id:123,title:'Music',artists:'Artist'}]})},yandexFetch:async()=>({ok:true,json:async()=>({result:[{id:123,title:'Music',artists:'Artist'}]})}),FckCatalog:{image:()=>'',present:t=>({...t})},isCrossfading:false,preloadPlayer:{pause(){},removeAttribute(){}},
-renderQueuePanel(){},syncNativeMedia(){},savePlaybackState(){},showToast(){},resetCrossfadeState(){},isNavigating:false,playbackRequestId:0,playQueueTrack(t){window.played=t.id},LibertyJam:{discover(){for(let i=0;i<2;i++)ymJamEvent('found','YM1-'+'a'.repeat(27)+' 192.168.1.5 Phone')},leave(){},start(code){ymJamEvent(code?'guest':'host',code?'{"id":"456","position":27000,"duration":200000,"now":["Music","Artist"],"playing":true,"queue":[["ABC","DEF"]]}':'YM1-'+'a'.repeat(27))},publish(s){window.data=JSON.parse(s)},send(cmd){sent.push(cmd);return true}}})
+renderQueuePanel(){},syncNativeMedia(){},savePlaybackState(){},showToast(){},resetCrossfadeState(){},isNavigating:false,playbackRequestId:0,playQueueTrack(t){window.played=t.id},LibertyJam:{discover(){for(let i=0;i<2;i++)ymJamEvent('found','YM1-'+'a'.repeat(27)+' 192.168.1.5 Phone')},leave(){},start(code){ymJamEvent(code?'guest':'host',code?'{"id":"456","position":27000,"duration":200000,"now":["Music","Artist"],"playing":true,"queue":[["ABC","DEF","8877"]]}':'YM1-'+'a'.repeat(27))},publish(s){window.data=JSON.parse(s)},send(cmd){sent.push(cmd);return true}}})
 });
 const app=fs.readFileSync('android_app/assets/www/app.js','utf8');
 for(const name of ['nextPriorityIndex','enqueuePlayback','getNextTrack','playNext']){
@@ -28,6 +28,7 @@ await p.evaluate(()=>{
   state.isShuffle=true;
   state.nextShuffleIndex=22;
 });
+await p.addScriptTag({content:app.slice(app.indexOf('const queueArtCache ='),app.indexOf('function renderQueuePanel()'))});
 await p.addScriptTag({path:'android_app/assets/www/jam.js'});
 for (const [width,height] of [[320,680],[800,390],[360,720]]) {
   await p.setViewportSize({width,height});
@@ -51,7 +52,14 @@ assert.deepEqual(await p.evaluate(()=>[played,state.queueIndex,getNextTrack().id
 await p.click('#jam-leave');
 assert.equal(await p.locator('#jam-rooms button').count(),1);
 assert.equal(await p.locator('#jam-rooms span').innerText(),'Phone · 192.168.1.5');
+await p.evaluate(()=>{
+  FckCatalog.image=t=>t?.coverUri||'';
+  window.yandexFetch=async(_,o)=>({ok:true,json:async()=>({result:[{id:o.body.split('=')[1],title:'Guest',albums:[{coverUri:'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22/%3E'}]}]})});
+});
 await p.click('#jam-rooms button');
+await p.waitForFunction(()=>document.querySelector('#jam-list img')?.src.startsWith('data:image/'),{},{timeout:4000});
+await p.click('#jam-list .jam-jump');
+assert.equal(await p.evaluate(()=>sent.at(-1)),'select:8877');
 assert.deepEqual(await p.evaluate(()=>[playerA.muted,playerB.muted,playerA.paused,playerB.paused,jamRemote().position]),[true,true,true,true,27000]);
 await p.evaluate(()=>{
   window.snapshot=(id,playing,position)=>ymJamEvent('guest',JSON.stringify({id,playing,position,duration:200000,now:['Music','Artist']}));
