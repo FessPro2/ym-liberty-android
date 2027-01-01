@@ -22,6 +22,16 @@ const root='android_app/assets/www/';
   });
   await show();
   await page.addStyleTag({content:'* {transition:none!important;animation:none!important}'});
+  const appSource=fs.readFileSync(root+'app.js','utf8');
+  await page.addScriptTag({content:'let toastTimeout;'+appSource.slice(appSource.indexOf('function showToast('),appSource.indexOf('\n}',appSource.indexOf('function showToast('))+2)});
+  await page.evaluate(()=>showToast('Загружено · '+'Длинное название '.repeat(15),'bi-check-circle-fill','download'));
+  assert.ok(await page.locator('#global-toast').evaluate(el=>{
+    const css=getComputedStyle(el);
+    return css.pointerEvents==='none' && el.offsetHeight<=34 && css.backgroundColor.endsWith('0.28)');
+  }));
+  await page.evaluate(()=>showToast('Ошибка загрузки','bi-exclamation-triangle'));
+  assert.equal(await page.locator('.lp-download-notice').count(),0);
+  await page.evaluate(()=>document.querySelector('#global-toast').classList.add('hidden'));
   const get=()=>page.evaluate(()=>{
     const css=q=>getComputedStyle(document.querySelector(q));
     return {theme:document.documentElement.dataset.theme,

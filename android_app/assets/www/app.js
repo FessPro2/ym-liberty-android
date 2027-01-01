@@ -506,6 +506,8 @@ function showToast(text, icon, tone) {
   const toast = document.getElementById('global-toast');
   const toastText = document.getElementById('global-toast-text');
   if (!toast) return;
+  const quiet=tone==='download' || icon==='bi-cloud-arrow-down' || icon==='bi-download';
+  toast.classList.toggle('lp-download-notice',quiet);
   if (toastText) toastText.textContent = text;
   // The mark-up hardcoded a green checkmark, so every error toast also claimed
   // success. Drive both the glyph and its colour from the caller.
@@ -524,7 +526,7 @@ function showToast(text, icon, tone) {
   if (toastTimeout) clearTimeout(toastTimeout);
   toastTimeout = setTimeout(() => {
     toast.classList.add('hidden');
-  }, 2200);
+  }, quiet?1200:2200);
 }
 
 if (deviceUserCode) {
@@ -3764,7 +3766,7 @@ async function openAlbum(id, title, coverUri, silent=false) {
   if (albumCoverBackdrop) albumCoverBackdrop.style.backgroundImage = coverUri ? `url("${coverUri}")` : '';
   if (albumPageArtist) albumPageArtist.textContent = '...';
   if (albumPageMeta) albumPageMeta.textContent = 'Альбом';
-  albumTracksList.innerHTML = '<div style="text-align:center; padding: 20px;">Загрузка треков...</div>';
+  albumTracksList.innerHTML = '<div class="lp-list-loading">Загрузка треков…</div>';
   currentAlbumTracks = [];
   currentAlbumArtistId = null;
   }
@@ -4109,7 +4111,7 @@ function openArtistTracks() {
   if (artistTracksPageCover) artistTracksPageCover.src = currentArtistCoverUri || PLACEHOLDER_COVER;
   if (artistTracksCoverBackdrop) artistTracksCoverBackdrop.style.backgroundImage = currentArtistCoverUri ? `url("${currentArtistCoverUri}")` : '';
   if (artistTracksPageMeta) artistTracksPageMeta.textContent = 'По популярности';
-  if (artistAllTracksList) artistAllTracksList.innerHTML = '<p class="detail-loading-state">Загружаем треки…</p>';
+  if (artistAllTracksList) artistAllTracksList.innerHTML = '<p class="detail-loading-state lp-list-loading">Загружаем треки…</p>';
   currentArtistAllTracks = [];
   currentArtistTrackPage = 0;
   navigateToView('view-artist-tracks');
@@ -4904,7 +4906,7 @@ window.onTrackDownloadProgress = function(fileName, percent, done, error) {
         renderDownloadedTracks();
       }
     }
-    showToast(`Файл загружен: ${fileName}`, 'bi-check-circle-fill', 'success');
+    showToast(`Загружено · ${metadata?.title||fileName}`, 'bi-check-circle-fill', 'download');
     if (typeof renderTracks === 'function') renderTracks();
   }
 };
@@ -5175,7 +5177,7 @@ async function downloadWholeLibrary(btn, mode = 'flac') {
       ? `Передано на скачивание: ${ok}`
       : `Скачано ${ok}, не удалось ${failed}`,
     failed === 0 ? 'bi-check2-circle' : 'bi-exclamation-triangle',
-    failed === 0 ? 'success' : 'warn'
+    failed === 0 ? 'download' : 'warn'
   );
 }
 
