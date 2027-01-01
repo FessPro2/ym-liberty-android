@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="jam.css">
   <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="plus.css">
   <script src="appearance.js"></script>
 </head>
 <body>
@@ -377,6 +378,18 @@
           <p>Для Android Auto и выбранной Bluetooth-магнитолы при работающем приложении.</p>
           <button id="lp-bind">Запомнить подключённую магнитолу</button>
           <button id="lp-forget">Забыть доверенных гостей</button>
+        </div>
+        <div class="settings-section lp" id="lp-audio"><h3>Воспроизведение</h3></div>
+        <div class="settings-section lp" id="lp-visual"><h3>Эффекты обложки</h3></div>
+        <div class="settings-section lp" id="lp-service">
+          <h3>Обновления и обслуживание</h3>
+          <div class="lp-buttons"><button id="lp-check">Проверить GitHub</button><button id="lp-install" hidden>Скачать и установить</button></div>
+          <p id="lp-status" role="status">Обновления из релизов FessPro2</p>
+          <details><summary>История версий</summary><div id="lp-history">Нажмите «Проверить GitHub»</div></details>
+          <div class="lp-buttons"><button id="lp-save">Сохранить настройки</button><button id="lp-load">Восстановить</button></div>
+          <p>Без аккаунта, музыки и доверенных устройств.</p>
+          <div class="lp-buttons"><button id="lp-cache">Очистить кеш</button><span id="lp-size"></span></div>
+          <details><summary>Журнал ошибок</summary><pre id="lp-log"></pre><button id="lp-clear">Очистить журнал</button></details>
         </div>
         <div class="settings-section about-section">
           <h3><svg class="settings-section-icon" aria-hidden="true"><use href="ui-icons.svg#info"></use></svg><span>О приложении</span></h3>
@@ -745,6 +758,7 @@
     <script src="app.js"></script>
     <script src="jam.js"></script>
     <script src="car-library.js"></script>
+    <script src="plus.js"></script>
     <script src="visualizer.js"></script>
     <script src="fck-ui.js"></script>
     <script src="fck-lyrics.js"></script>

@@ -990,6 +990,8 @@ function schedulePreloadNextTrack(delayMs = 500) {
 }
 
 async function safeStartPlayback(player, reqId) {
+  if(window.lpBuffer)await window.lpBuffer(player,reqId);
+  if(reqId!==playbackRequestId)return false;
   player.volume = 1;
   try {
     await player.play();
@@ -1636,6 +1638,7 @@ if (queuePanel) {
 }
 
 async function playTrack(id, title, artist, cover, explicit, isLiberty, artistId, rawTrack) {
+  window.lpCancel?.();
   if (window.isLibertyJamGuest?.()) { window.jamControl('select:'+id); return; }
   clearNoisyAutoResume();
   resetCrossfadeState();
@@ -1737,6 +1740,7 @@ async function playTrack(id, title, artist, cover, explicit, isLiberty, artistId
     const data = await fetchTrackStream(idStr);
     if (playbackRequest !== playbackRequestId) return;
     if (!data || !data.streamUrl) {
+      window.lpRecover?.(activePlayer,0);
       showToast('Ошибка воспроизведения: нет ссылки на поток', 'bi-exclamation-circle');
       return;
     }
@@ -1753,6 +1757,7 @@ async function playTrack(id, title, artist, cover, explicit, isLiberty, artistId
   } catch (e) {
     if (playbackRequest !== playbackRequestId) return;
     if (e.name === 'AbortError') { state.isPlaying = false; updatePlayButtons(); return; }
+    window.lpRecover?.(activePlayer,0);
     console.error("Play error:", e);
     showToast(FckCatalog.audio[idStr] ? 'Аудио FckCensorData недоступно. Попробуйте позже.' : 'Сетевая ошибка при загрузке трека', 'bi-wifi-off');
     state.isPlaying = false;
@@ -1793,14 +1798,14 @@ function setupMediaSession() {
       }
     });
     navigator.mediaSession.setActionHandler('seekforward', (details) => {
-      const skip = details.seekOffset || 10;
+      const skip = Number(localStorage.getItem('lp_skip')) || details.seekOffset || 10;
   if (window.jamControl?.('seek:'+Math.round((activePlayer.currentTime+skip)*1000))) return;
       activePlayer.currentTime = Math.min((activePlayer.currentTime || 0) + skip, activePlayer.duration || 0);
       lastAudioSampleTime = activePlayer.currentTime;
       updateMediaSessionPosition();
     });
     navigator.mediaSession.setActionHandler('seekbackward', (details) => {
-      const skip = details.seekOffset || 10;
+      const skip = Number(localStorage.getItem('lp_skip')) || details.seekOffset || 10;
   if (window.jamControl?.('seek:'+Math.max(0,Math.round((activePlayer.currentTime-skip)*1000)))) return;
       activePlayer.currentTime = Math.max((activePlayer.currentTime || 0) - skip, 0);
       lastAudioSampleTime = activePlayer.currentTime;
@@ -1976,6 +1981,7 @@ window.handleMediaAction = function(action) {
   if(action==='output_connected')window.carSpeaker?.();
   if (typeof action==='string' && action.startsWith('jam:')) return window.carJam?.(action);
   if (window.jamControl?.(action)) return;
+  if(['stop','noisy','pause','play','next','prev'].includes(action))window.lpCancel?.();
   if (typeof action === 'string' && action.startsWith('queue:')) return chooseCarTrack(Number(action.slice(6)));
   if (typeof action === 'string' && action.startsWith('search:')) return playFromCar(action.slice(7));
   if (typeof action === 'string' && (action.startsWith('dislike:') || action.startsWith('undislike:'))) {
@@ -2757,6 +2763,7 @@ function bindAudioPlayerEvents(player) {
       return;
     }
 
+    if(window.lpRecover?.(player))return;
     const alreadyRetried = streamRetryForTrackId === String(track.id);
     streamRetryForTrackId = String(track.id);
 
@@ -3278,6 +3285,8 @@ async function startTrackVibe(seedTrack) {
 function handlePlayToggle(e) {
   if (e && e.stopPropagation) e.stopPropagation();
   if (window.jamControl?.('play_pause')) return;
+  if(state.isPlaying && window.lpPause?.())return;
+  window.lpCancel?.();
   if (!state.currentTrack) return;
   clearNoisyAutoResume();
   if (state.isPlaying) {
@@ -6094,7 +6103,8 @@ function initEqualizerAudioNode() {
     for (let i = 0; i < eqFilters.length - 1; i++) {
       eqFilters[i].connect(eqFilters[i + 1]);
     }
-    eqFilters[eqFilters.length - 1].connect(eqAudioCtx.destination);
+    const master=eqFilters[eqFilters.length-1];
+    master.connect(eqAudioCtx.destination);
 
     if (playerA && !eqSourceA) {
       eqSourceA = eqAudioCtx.createMediaElementSource(playerA);
@@ -6124,18 +6134,10 @@ function ensureVibeAudioAnalysis() {
       vibeAuraFreqData = new Uint8Array(vibeAuraAnalyser.frequencyBinCount);
       const output = eqFilters[eqFilters.length - 1];
       if (output) {
-        output.disconnect(eqAudioCtx.destination);
         output.connect(vibeAuraAnalyser);
-        vibeAuraAnalyser.connect(eqAudioCtx.destination);
       }
     }
   } catch (e) {
-    // If inserting the analyser failed after disconnecting the EQ output,
-    // restore the original signal path so playback never becomes silent.
-    try {
-      const output = eqFilters[eqFilters.length - 1];
-      if (output && eqAudioCtx) output.connect(eqAudioCtx.destination);
-    } catch (_) {}
     console.warn('Vibe audio analysis unavailable:', e);
   }
 }

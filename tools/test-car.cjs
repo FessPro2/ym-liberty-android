@@ -3,6 +3,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const src = fs.readFileSync('android_app/assets/www/app.js', 'utf8');
+for (const [,file] of fs.readFileSync('android_app/assets/www/index.html','utf8').matchAll(/<script src="([\w.-]+\.js)"/g)) {
+  new vm.Script(fs.readFileSync('android_app/assets/www/'+file,'utf8'),{filename:file});
+}
 function section(from,to) {
   const i=src.indexOf(from), j=src.indexOf(to,i);
   assert.ok(i>=0 && j>i,from);

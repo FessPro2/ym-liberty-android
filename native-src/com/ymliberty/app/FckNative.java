@@ -14,7 +14,7 @@ import java.util.zip.*;
 /** SAF access to managed FckCensor resources only. No arbitrary filesystem or HTTP bridge. */
 public final class FckNative {
     static volatile FckNative instance;
-    private static volatile java.lang.ref.WeakReference<Activity> screen = new java.lang.ref.WeakReference<>(null);
+    static volatile java.lang.ref.WeakReference<Activity> screen = new java.lang.ref.WeakReference<>(null);
     public static void attach(Activity activity) {
         screen = new java.lang.ref.WeakReference<>(activity);
     }
@@ -33,13 +33,15 @@ public final class FckNative {
     private static final int REQUEST = 6151;
     private static final long MAX_FILE = 512L * 1024 * 1024;
     private static final String PREFIX = "https://fck.local/assets/";
-    private FckNative(Context a, WebView w) { context=a.getApplicationContext(); web=w; }
+    final LibertyPlus tools;
+    private FckNative(Context a, WebView w) { tools=new LibertyPlus(w); context=a.getApplicationContext(); web=w; }
     public static void install(Context a, WebView w) {
         instance=new FckNative(a,w); w.addJavascriptInterface(instance,"FckNative");
     }
     private File root() { File d=new File(context.getFilesDir(),"fck-assets"); d.mkdirs(); return d; }
     @JavascriptInterface public void clearAssets(){WORKER.execute(()->{File[] files=root().listFiles();if(files!=null)for(File file:files)if(file.isFile())file.delete();});}
     @JavascriptInterface public synchronized void request(String op, String value) {
+        if(op!=null && op.startsWith("lp-")){tools.action(op,value);return;}
         if(busy) { doneError("Операция с файлом уже выполняется"); return; }
         if(op.equals("lyrics")){busy=true;WORKER.execute(()->{try{done(new JSONObject().put("text",getLyricsResource(value)));}catch(Exception e){doneError("Источник текста недоступен");}});return;}
         if(!op.equals("pick")&&!op.equals("export")&&!op.equals("import")) { doneError("Неизвестная операция"); return; }
@@ -58,6 +60,7 @@ public final class FckNative {
         }catch(Exception e){doneError("Не удалось открыть выбор файла");}});
     }
     public static boolean result(int code,int status,Intent data) {
+        if(LibertyPlus.result(code,status,data))return true;
         if(code!=REQUEST||instance==null)return false;
         FckNative self=instance;
         if(status!=Activity.RESULT_OK||data==null||data.getData()==null) { self.doneError("Выбор файла отменён"); return true; }

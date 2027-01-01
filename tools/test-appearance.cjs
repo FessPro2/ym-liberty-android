@@ -10,7 +10,7 @@ const root='android_app/assets/www/';
   // Real layout and styles, without loading the audio backend or external assets.
   await page.route('**/*',route=>{
     const file=new URL(route.request().url()).pathname.slice(1);
-    if (!['appearance.js','index.html','app.css','jam.css','appearance.css'].includes(file)) return route.abort();
+    if (!['appearance.js','index.html','app.css','plus.css','jam.css','appearance.css'].includes(file)) return route.abort();
     return route.fulfill({path:root+file});
   });
   const url='https://liberty.test/index.html';
@@ -79,10 +79,36 @@ const root='android_app/assets/www/';
     await page.addScriptTag({content:fs.readFileSync(root+'visualizer.js','utf8')});
   }
   await loadSpectrum();
+  await page.evaluate(()=>{
+    Object.assign(window,{state:{isPlaying:false,tracks:[{id:1,title:'Like'}],currentTrack:{id:5},token:'test'},dom:{fullCover:document.getElementById('full-cover')},
+      isCrossfading:false,playbackRequestId:1,showToast(){},FckNative:{request(op,arg){if(op==='lp-backup')window.backup=arg}},
+      LibertyJam:{page(k,v){window.catalog=JSON.parse(v)},refreshLibrary(){},inCar(){return false}},
+      readHomeRecentTracks:()=>[{id:3,title:'Recent'}],getDownloadedTrackRegistry:()=>[{id:2,fileName:'test',title:'Offline'}],
+      YandexClient:{getPlaylists:async()=>({playlists:[{kind:3,uid:7,title:'List'}]}),getPlaylist:async()=>({tracks:[{id:4,title:'Track'}]})},
+      formatArtistName:String,updatePlaybackContextHeader(){},playQueueTrack(t){window.chosen=t.id},
+      playDownloadedTrack(id){window.chosen=id},startVibe(){window.chosen='wave'}});
+    localStorage.setItem('ym_token','private');
+  });
+  for(const name of ['car-library.js','plus.js'])await page.addScriptTag({content:fs.readFileSync(root+name,'utf8')});
+  for(const [key,expected] of [['lib:liked',1],['lib:recent',3],['lib:offline',2],['lib:lists',4]]){
+    assert.equal(await page.evaluate(async k=>{
+      await libCar(k);if(k==='lib:lists')await libCar(catalog[0][0]);
+      await libCar(catalog[0][0]);return chosen;
+    },key),expected);
+  }
+  await page.evaluate(()=>{document.querySelector('#lp-save').click()});
+  assert.ok(!(await page.evaluate(()=>backup)).includes('private'));
+  await page.evaluate(()=>{plusEvent('history',JSON.stringify([{name:'Release',body:'<script>test</script>'}]))});
+  assert.equal(await page.locator('#lp-history script').count(),0);
   const spectrum=page.locator('#track-spectrum');
   await page.evaluate(()=>window.noise());
   await page.waitForFunction(()=>!document.querySelector('#track-spectrum').hidden,{},{timeout:5000});
   assert.ok(await spectrum.evaluate(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v>0)));
+  for(const style of ['wave','circle','pulse','bars']){
+    await page.evaluate(v=>{const el=document.querySelector('#lp_style');el.value=v;el.onchange()},style);
+    await page.waitForTimeout(140);
+    assert.ok(await spectrum.evaluate(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v>0)));
+  }
   await page.evaluate(()=>document.querySelector('#full-player').classList.add('lyrics-mode'));
   assert.ok(await spectrum.evaluate(c=>c.hidden));
   await page.evaluate(()=>document.querySelector('#full-player').classList.remove('lyrics-mode'));
