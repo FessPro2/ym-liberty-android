@@ -8,7 +8,7 @@
   const checked=k=>get(k)==='1';
   const fields={};
   const cacheLikes=document.getElementById('lp_cacheLikes');
-  cacheLikes.checked=checked('cacheLikes');
+  cacheLikes.checked=get('cacheLikes','1')!=='0';
   cacheLikes.onchange=()=>set('cacheLikes',Number(cacheLikes.checked));
   // A hosted WebView may lack an Activity window for native select popups.
   const sheet=document.createElement('dialog');

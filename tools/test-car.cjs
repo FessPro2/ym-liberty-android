@@ -115,7 +115,7 @@ async function testLikeCache(){
     section('function buildDownloadFileName','async function downloadTrackToDevice'),context);
   const save=()=>context.cacheConfirmedLike('2','account');
   await save();assert.equal(requests.length,0);
-  enabled='1';await context.cacheConfirmedLike('2','different');assert.equal(requests.length,0);
+  enabled=null;await context.cacheConfirmedLike('2','different');assert.equal(requests.length,0);
   saved=JSON.stringify([{id:2,toCache:true,codec:'flac',fileName:'ok.flac'}]);
   await save();assert.equal(requests.length,0);
   saved='[]';const pending=save();context.state.likedTrackIds.clear();await pending;
@@ -124,5 +124,5 @@ async function testLikeCache(){
   assert.deepEqual(requests,['lossless','lossless']);
   assert.equal(downloads.length,1);assert.equal(downloads[0][3],true);
   assert.match(downloads[0][1],/\[cache\]\.flac$/);
-  console.log('Like cache opt-in, cancellation, FLAC and duplicate prevention passed');
+  console.log('Like cache default-on and opt-out, cancellation, FLAC and duplicate prevention passed');
 }

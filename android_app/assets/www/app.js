@@ -4822,7 +4822,7 @@ function downloadStorageKey(fileName) {
 
 async function cacheConfirmedLike(trackId,account){
   try{
-    if(!account || account!==state.token || localStorage.getItem('lp_cacheLikes')!=='1' ||
+    if(!account || account!==state.token || localStorage.getItem('lp_cacheLikes')==='0' ||
        !state.likedTrackIds.has(String(trackId)))return;
     const track=state.tracks.find(t=>String(t.id)===String(trackId));
     if(!track || !window.AndroidBridge?.downloadTrack)return;
@@ -4964,7 +4964,7 @@ async function enqueueTrackDownload(track, artistName, trackId, toCache, quality
     return false;
   }
 
-  if(likeAccount && (state.token!==likeAccount || localStorage.getItem('lp_cacheLikes')!=='1' || !state.likedTrackIds.has(String(trackId)))){
+  if(likeAccount && (state.token!==likeAccount || localStorage.getItem('lp_cacheLikes')==='0' || !state.likedTrackIds.has(String(trackId)))){
     activeDownloadIds.delete(activeKey);
     return true;
   }
